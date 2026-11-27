@@ -1,0 +1,174 @@
+from datetime import datetime, timezone
+from typing import Optional, List, Dict, Any
+from uuid import UUID
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials, APIKeyHeader
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from app.core.database import get_db
+from app.core.security import decode_token, TokenPayload, verify_api_key
+from app.core.exceptions import UnauthorizedError, ForbiddenError
+from app.core.config import settings
+from app.core.permissions import has_permission
+from app.models import User, UserRole, Role, Session as SessionModel, APIKey
+import logging
+import time
+
+logger = logging.getLogger(__name__)
+
+security = HTTPBearer(auto_error=False)
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+async def get_current_user_id(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
+    api_key: Optional[str] = Depends(api_key_header),
+    db: AsyncSession = Depends(get_db),
+) -> UUID:
+    """Extract and validate user ID from JWT token or API key."""
+    if credentials:
+        try:
+            token_payload = decode_token(credentials.credentials)
+            if token_payload.type != "access":
+                raise UnauthorizedError("Invalid token type")
+            return UUID(token_payload.sub)
+        except ValueError as e:
+            raise UnauthorizedError(str(e))
+    
+    if api_key:
+        api_key_obj = await db.execute(
+            select(APIKey).where(APIKey.key_prefix == api_key[:12])
+        )
+        api_key_obj = api_key_obj.scalar_one_or_none()
+        if api_key_obj and verify_api_key(api_key, api_key_obj.key_hash):
+            now = datetime.now(timezone.utc)
+            if api_key_obj.expires_at and api_key_obj.expires_at <= now:
+                raise UnauthorizedError("API key has expired")
+            api_key_obj.last_used_at = now
+            return api_key_obj.user_id
+        raise UnauthorizedError("Invalid API key")
+    
+    raise UnauthorizedError("Authentication required")
+
+
+async def get_current_user(
+    user_id: UUID = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Get current user object."""
+    user = await db.get(User, user_id)
+    if not user:
+        raise UnauthorizedError("User not found")
+    if not user.is_active:
+        raise ForbiddenError("User account is disabled")
+    return user
+
+
+async def get_current_active_user(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Ensure user is active."""
+    if not current_user.is_active:
+        raise ForbiddenError("Inactive user")
+    return current_user
+
+
+async def get_current_superuser(
+    current_user: User = Depends(get_current_active_user),
+) -> User:
+    """Ensure user is superuser."""
+    if not current_user.is_superuser:
+        raise ForbiddenError("Superuser privileges required")
+    return current_user
+
+
+async def get_user_roles(
+    user_id: UUID = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> List[str]:
+    """Get user's role names."""
+    result = await db.execute(
+        select(Role.name)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .where(UserRole.user_id == user_id)
+    )
+    return list(result.scalars().all())
+
+
+async def get_user_permissions(
+    user_id: UUID = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+) -> Dict[str, List[str]]:
+    """Get user's combined permissions from all roles."""
+    result = await db.execute(
+        select(Role.permissions)
+        .join(UserRole, UserRole.role_id == Role.id)
+        .where(UserRole.user_id == user_id)
+    )
+    all_permissions = {}
+    for perm_dict in result.scalars().all():
+        for resource, actions in perm_dict.items():
+            if resource not in all_permissions:
+                all_permissions[resource] = []
+            all_permissions[resource].extend(actions)
+    # Deduplicate
+    for resource in all_permissions:
+        all_permissions[resource] = list(set(all_permissions[resource]))
+    return all_permissions
+
+
+def require_permission(resource: str, action: str):
+    """Dependency that checks a permission and returns the current user.
+
+    Routes use it as ``current_user = Depends(require_permission(...))`` and then
+    read ``current_user.id``, so it must return the User, not None.
+    """
+    async def permission_checker(
+        current_user: User = Depends(get_current_active_user),
+        permissions: Dict[str, List[str]] = Depends(get_user_permissions),
+    ) -> User:
+        if current_user.is_superuser or has_permission(permissions, resource, action):
+            return current_user
+        raise ForbiddenError(f"Permission denied: {resource}.{action}")
+    return permission_checker
+
+
+def require_role(role_name: str):
+    """Dependency to check if user has specific role."""
+    async def role_checker(
+        roles: List[str] = Depends(get_user_roles),
+    ) -> None:
+        if "admin" in roles:
+            return  # Admin has all roles
+        if role_name not in roles:
+            raise ForbiddenError(f"Role required: {role_name}")
+    return role_checker
+
+
+class RateLimiter:
+    def __init__(self, requests: int = 100, window: int = 60):
+        self.requests = requests
+        self.window = window
+        self._store: Dict[str, List[float]] = {}
+
+    async def __call__(self, request: Request) -> None:
+        if not settings.RATE_LIMIT_ENABLED:
+            return
+        client_ip = request.client.host if request.client else "unknown"
+        key = f"{client_ip}:{request.url.path}"
+        now = time.time()
+        
+        if key not in self._store:
+            self._store[key] = []
+        
+        # Clean old entries
+        self._store[key] = [ts for ts in self._store[key] if now - ts < self.window]
+        
+        if len(self._store[key]) >= self.requests:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded",
+                headers={"Retry-After": str(self.window)}
+            )
+        
+        self._store[key].append(now)

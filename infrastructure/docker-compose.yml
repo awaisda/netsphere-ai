@@ -1,0 +1,237 @@
+# NetSphere AI - local stack
+#
+#   cd infrastructure
+#   cp .env.example .env            # then set JWT_SECRET_KEY, FIRST_SUPERUSER_PASSWORD, GRAFANA_ADMIN_PASSWORD
+#   docker compose up -d --build
+#
+# App:        http://localhost:3000   (nginx serves the SPA and proxies /api + WebSockets)
+# API docs:   http://localhost:8000/docs
+# Grafana:    http://localhost:3001   Prometheus: http://localhost:9090   Alertmanager: http://localhost:9093
+#
+# Optional profiles:
+#   docker compose --profile host-metrics up -d   # node-exporter (Linux hosts only)
+#   docker compose --profile mininet up -d        # Mininet container for SDN simulations (Linux, privileged)
+#
+# Paths are relative to this file (infrastructure/).
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-development}
+  DEBUG: ${DEBUG:-false}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DATABASE_URL: postgresql+asyncpg://netsphere:${POSTGRES_PASSWORD:-netsphere}@postgres:5432/netsphere
+  REDIS_URL: redis://redis:6379/0
+  CELERY_BROKER_URL: redis://redis:6379/1
+  CELERY_RESULT_BACKEND: redis://redis:6379/2
+  JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in infrastructure/.env}
+  CORS_ORIGINS: '["http://localhost:3000"]'
+  PROMETHEUS_URL: http://prometheus:9090
+  FIRST_SUPERUSER_EMAIL: ${FIRST_SUPERUSER_EMAIL:-}
+  FIRST_SUPERUSER_USERNAME: ${FIRST_SUPERUSER_USERNAME:-admin}
+  FIRST_SUPERUSER_PASSWORD: ${FIRST_SUPERUSER_PASSWORD:-}
+  AI_PROVIDER: ${AI_PROVIDER:-openai}
+  AI_MODEL: ${AI_MODEL:-gpt-4-turbo-preview}
+  AI_API_KEY: ${AI_API_KEY:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: netsphere-postgres
+    environment:
+      POSTGRES_DB: netsphere
+      POSTGRES_USER: netsphere
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-netsphere}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netsphere -d netsphere"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [netsphere-network]
+
+  redis:
+    image: redis:7-alpine
+    container_name: netsphere-redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [netsphere-network]
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: netsphere-backend:latest
+    container_name: netsphere-backend
+    # Schema is owned by Alembic; migrate before serving.
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"
+    environment: *backend-env
+    volumes:
+      - ../keys:/app/keys:ro
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks: [netsphere-network]
+
+  celery-worker:
+    image: netsphere-backend:latest
+    container_name: netsphere-celery-worker
+    command: celery -A app.core.celery_app worker --loglevel=INFO --concurrency=4
+    environment: *backend-env
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [netsphere-network]
+
+  celery-beat:
+    image: netsphere-backend:latest
+    container_name: netsphere-celery-beat
+    command: celery -A app.core.celery_app beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule
+    environment: *backend-env
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [netsphere-network]
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+    container_name: netsphere-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    networks: [netsphere-network]
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: netsphere-prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [netsphere-network]
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: netsphere-postgres-exporter
+    environment:
+      DATA_SOURCE_NAME: postgresql://netsphere:${POSTGRES_PASSWORD:-netsphere}@postgres:5432/netsphere?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [netsphere-network]
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.62.0
+    container_name: netsphere-redis-exporter
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      - redis
+    networks: [netsphere-network]
+
+  grafana:
+    image: grafana/grafana:10.4.5
+    container_name: netsphere-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in infrastructure/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [netsphere-network]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: netsphere-alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "9093:9093"
+    networks: [netsphere-network]
+
+  # Host metrics. Needs a Linux host (bind-mounts / and uses the host PID namespace).
+  node-exporter:
+    image: prom/node-exporter:v1.8.1
+    container_name: netsphere-node-exporter
+    profiles: [host-metrics]
+    command:
+      - '--path.rootfs=/host'
+    pid: host
+    volumes:
+      - '/:/host:ro,rslave'
+    networks: [netsphere-network]
+
+  # SDN lab. `network_mode: host` can't be combined with `networks`, so it has none.
+  mininet:
+    image: iwaseyusuke/mininet:latest
+    container_name: netsphere-mininet
+    profiles: [mininet]
+    privileged: true
+    network_mode: host
+    volumes:
+      - ../simulation:/simulation:ro
+      - /lib/modules:/lib/modules:ro
+    command: sleep infinity
+
+volumes:
+  postgres_data:
+  redis_data:
+  prometheus_data:
+  grafana_data:
+  alertmanager_data:
+
+networks:
+  netsphere-network:
+    driver: bridge

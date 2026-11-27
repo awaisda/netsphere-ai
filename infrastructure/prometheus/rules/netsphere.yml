@@ -1,0 +1,246 @@
+groups:
+  - name: netsphere.backend
+    interval: 30s
+    rules:
+      - alert: BackendDown
+        expr: up{job="netsphere-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NetSphere Backend is down"
+          description: "Backend API has been down for more than 1 minute"
+
+      - alert: BackendHighLatency
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket{job="netsphere-backend"}[5m])) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API latency"
+          description: "95th percentile latency > 2s for 5 minutes"
+
+      - alert: BackendHighErrorRate
+        expr: rate(http_requests_total{job="netsphere-backend",status=~"5.."}[5m]) / rate(http_requests_total{job="netsphere-backend"}[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High API error rate"
+          description: "5xx error rate > 5% for 2 minutes"
+
+      - alert: BackendHighMemoryUsage
+        expr: (process_resident_memory_bytes{job="netsphere-backend"} / 1024 / 1024) > 500
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High backend memory usage"
+          description: "Backend memory usage > 500MB"
+
+  - name: netsphere.database
+    interval: 30s
+    rules:
+      - alert: DatabaseDown
+        expr: up{job="postgres-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL exporter has been down for more than 1 minute"
+
+      - alert: DatabaseHighConnections
+        expr: pg_stat_database_numbackends / pg_settings_max_connections * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High database connection usage"
+          description: "Connection usage > 80% of max_connections"
+
+      - alert: DatabaseSlowQueries
+        expr: rate(pg_stat_database_blks_read[5m]) > 1000
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "High database read load"
+          description: "Database block reads > 1000/s"
+
+  - name: netsphere.redis
+    interval: 30s
+    rules:
+      - alert: RedisDown
+        expr: up{job="redis-exporter"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Redis is down"
+          description: "Redis exporter has been down for more than 1 minute"
+
+      - alert: RedisHighMemoryUsage
+        expr: redis_memory_used_bytes / redis_memory_max_bytes * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Redis memory usage"
+          description: "Redis memory usage > 85% of maxmemory"
+
+      - alert: RedisHighConnectionUsage
+        expr: redis_connected_clients / redis_config_maxclients * 100 > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High Redis connection usage"
+          description: "Redis connections > 80% of maxclients"
+
+  - name: netsphere.infrastructure
+    interval: 30s
+    rules:
+      - alert: HostHighCPUUsage
+        expr: 100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage > 85% for 10 minutes"
+
+      - alert: HostHighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage > 85% for 10 minutes"
+
+      - alert: HostDiskSpaceLow
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) * 100 < 10
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }}"
+          description: "Disk space < 10% remaining"
+
+      - alert: ContainerHighRestartCount
+        expr: increase(container_start_time_seconds[1h]) > 5
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container restarting frequently"
+          description: "Container {{ $labels.name }} restarted > 5 times in 1 hour"
+
+  - name: netsphere.network
+    interval: 60s
+    rules:
+      - alert: NetworkNodeOffline
+        expr: netsphere_node_status{status="offline"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Network node {{ $labels.node_name }} is offline"
+          description: "Node has been offline for more than 5 minutes"
+
+      - alert: NetworkNodeDegraded
+        expr: netsphere_node_status{status="degraded"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Network node {{ $labels.node_name }} is degraded"
+          description: "Node has been degraded for more than 5 minutes"
+
+      - alert: NetworkConnectionDown
+        expr: netsphere_connection_status{status="down"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Network connection down"
+          description: "Connection between {{ $labels.source_node }} and {{ $labels.target_node }} is down"
+
+      - alert: SubnetUtilizationHigh
+        expr: netsphere_subnet_utilization_percent > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Subnet {{ $labels.subnet_name }} utilization high"
+          description: "IP utilization > 85% for subnet {{ $labels.subnet_cidr }}"
+
+      - alert: SubnetUtilizationCritical
+        expr: netsphere_subnet_utilization_percent > 95
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Subnet {{ $labels.subnet_name }} utilization critical"
+          description: "IP utilization > 95% for subnet {{ $labels.subnet_cidr }}"
+
+  - name: netsphere.security
+    interval: 60s
+    rules:
+      - alert: SecurityAlertCritical
+        expr: netsphere_security_alerts{severity="critical",status="open"} > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical security alert open"
+          description: "{{ $value }} critical security alert(s) open"
+
+      - alert: SecurityAlertHigh
+        expr: netsphere_security_alerts{severity="high",status="open"} > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Multiple high severity security alerts"
+          description: "{{ $value }} high severity alerts open for 5 minutes"
+
+      - alert: FailedLoginSpike
+        expr: rate(netsphere_failed_logins_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Failed login spike detected"
+          description: "Failed login rate > 10/min for 2 minutes"
+
+  - name: netsphere.automation
+    interval: 60s
+    rules:
+      - alert: AutomationJobFailed
+        expr: netsphere_automation_run_status{status="failed"} == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Automation job failed"
+          description: "Job {{ $labels.job_name }} (run {{ $labels.run_id }}) failed: {{ $labels.error_message }}"
+
+      - alert: AutomationJobStuck
+        expr: netsphere_automation_run_status{status="running"} == 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Automation job stuck running"
+          description: "Job {{ $labels.job_name }} has been running for > 30 minutes"
+
+      - alert: AutomationApprovalPending
+        expr: netsphere_automation_run_status{status="waiting_approval"} == 1
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "Automation approval pending"
+          description: "Run {{ $labels.run_id }} waiting for approval > 1 hour"
