@@ -20,6 +20,10 @@ class TokenPayload(BaseModel):
     type: str
     scopes: List[str] = []
     roles: List[str] = []
+    # Authentication methods used for this session ("pwd", "otp") and when the
+    # strongest one happened; approvals require a recent "otp".
+    amr: List[str] = []
+    auth_time: Optional[int] = None
 
 
 class TokenPair(BaseModel):
@@ -85,7 +89,9 @@ def create_access_token(
     subject: UUID,
     scopes: List[str] = None,
     roles: List[str] = None,
-    expires_delta: Optional[timedelta] = None
+    expires_delta: Optional[timedelta] = None,
+    amr: Optional[List[str]] = None,
+    auth_time: Optional[int] = None,
 ) -> str:
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
@@ -99,6 +105,8 @@ def create_access_token(
         "type": "access",
         "scopes": scopes or [],
         "roles": roles or [],
+        "amr": amr or ["pwd"],
+        "auth_time": auth_time or int(datetime.now(timezone.utc).timestamp()),
     }
 
     private_key = settings.get_jwt_private_key()
@@ -168,9 +176,11 @@ def create_mfa_token(subject: UUID) -> str:
 def create_token_pair(
     subject: UUID,
     scopes: List[str] = None,
-    roles: List[str] = None
+    roles: List[str] = None,
+    amr: Optional[List[str]] = None,
+    auth_time: Optional[int] = None,
 ) -> TokenPair:
-    access_token = create_access_token(subject, scopes, roles)
+    access_token = create_access_token(subject, scopes, roles, amr=amr, auth_time=auth_time)
     refresh_token = create_refresh_token(subject)
     return TokenPair(
         access_token=access_token,

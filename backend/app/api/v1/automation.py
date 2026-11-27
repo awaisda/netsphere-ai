@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from app.api.deps import get_current_active_user, get_db, require_permission
+from app.api.deps import get_current_active_user, get_db, require_fresh_mfa_session, require_human_session, require_permission
 from app.core.dispatch import dispatch_task
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.models import (
@@ -117,10 +117,9 @@ async def _start_run(run: AutomationRun) -> str:
 
 
 async def _approver_ids(db: AsyncSession, requester_id: UUID) -> List[UUID]:
-    """Superusers other than the requester (four-eyes); the requester only as a last resort."""
+    """Active superusers other than the requester (four-eyes; never the requester)."""
     result = await db.execute(select(User.id).where(User.is_superuser.is_(True), User.is_active.is_(True)))
-    admins = [user_id for user_id in result.scalars().all() if user_id != requester_id]
-    return admins or [requester_id]
+    return [user_id for user_id in result.scalars().all() if user_id != requester_id]
 
 
 @router.post("/jobs/{job_id}/run", response_model=AutomationRunResponse, status_code=status.HTTP_201_CREATED)
@@ -241,11 +240,14 @@ async def _pending_approval(db: AsyncSession, run_id: UUID, user) -> tuple:
 @router.post("/runs/{run_id}/approve")
 async def approve_automation_run(
     run_id: UUID,
+    _session_user = Depends(require_fresh_mfa_session),
     current_user = Depends(require_permission("automation", "write")),
     db: AsyncSession = Depends(get_db),
 ):
     """Approve a run waiting for approval and start it."""
     run, approval = await _pending_approval(db, run_id, current_user)
+    if approval.requested_by == current_user.id:
+        raise ForbiddenError("You requested this run; a different MFA-verified user must approve it.", code="SELF_APPROVAL_FORBIDDEN")
     now = datetime.now(timezone.utc)
     run.status = AutomationRunStatusEnum.PENDING
     run.approved_at = now
@@ -267,6 +269,7 @@ async def reject_automation_run(
     run_id: UUID,
     body: Optional[RejectRequest] = None,
     reason: Optional[str] = Query(None, description="Deprecated: send {reason} in the body"),
+    _session_user = Depends(require_human_session),
     current_user = Depends(require_permission("automation", "write")),
     db: AsyncSession = Depends(get_db),
 ):

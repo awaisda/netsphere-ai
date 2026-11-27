@@ -188,6 +188,25 @@ class ApiClient {
     return this.refreshTokenPromise;
   }
 
+  /**
+   * Approvals need a session that passed MFA in the last 15 minutes. When the
+   * server answers MFA_STEP_UP_REQUIRED, ask for a code, upgrade the session via
+   * /auth/mfa/step-up and retry once.
+   */
+  private async withMfaStepUp<T>(request: () => Promise<T>): Promise<T> {
+    try {
+      return await request();
+    } catch (error) {
+      const code = (error as AxiosError<{ code?: string }>).response?.data?.code;
+      if (code !== 'MFA_STEP_UP_REQUIRED') throw error;
+      const otp = window.prompt('Enter your 6-digit MFA code to confirm this approval');
+      if (!otp) throw error;
+      const response = await this.client.post<RefreshTokenResponse>('/auth/mfa/step-up', { code: otp.trim() });
+      localStorage.setItem('access_token', response.data.access_token);
+      return request();
+    }
+  }
+
   private clearAuth(): void {
     localStorage.removeItem('access_token');
     localStorage.removeItem('refresh_token');
@@ -624,7 +643,7 @@ class ApiClient {
   }
 
   async approveAIAction(actionId: UUID): Promise<AIPendingAction> {
-    const response = await this.client.post<AIPendingAction>(`/ai/actions/${actionId}/approve`);
+    const response = await this.withMfaStepUp(() => this.client.post<AIPendingAction>(`/ai/actions/${actionId}/approve`));
     return response.data;
   }
 
@@ -679,7 +698,7 @@ class ApiClient {
   }
 
   async approveAutomationRun(runId: UUID): Promise<void> {
-    await this.client.post(`/automation/runs/${runId}/approve`);
+    await this.withMfaStepUp(() => this.client.post(`/automation/runs/${runId}/approve`));
   }
 
   async rejectAutomationRun(runId: UUID, reason: string): Promise<void> {

@@ -172,7 +172,12 @@ async def test_automation_approval_and_job_types(client, admin):
     job = (await client.post("/automation/jobs", json={"name": "validate", "job_type": "validation", "requires_approval": True}, headers=admin)).json()
     run = (await client.post(f"/automation/jobs/{job['id']}/run", json={"dry_run": False}, headers=admin)).json()
     assert run["status"] == "waiting_approval"
-    assert (await client.post(f"/automation/runs/{run['id']}/approve", headers=admin)).status_code == 200
+    # Requester can't approve their own run; a different MFA-verified admin can.
+    assert (await client.post(f"/automation/runs/{run['id']}/approve", headers=admin)).status_code == 403
+    from tests.integration.helpers import create_mfa_approver
+
+    approver, _, _ = await create_mfa_approver(client, "flow-approver")
+    assert (await client.post(f"/automation/runs/{run['id']}/approve", headers=approver)).status_code == 200
     finished = await _wait_for(client, f"/automation/runs/{run['id']}", admin)
     assert finished["status"] == "completed", finished
     assert finished["parameters"]["_result"]["findings"] is not None

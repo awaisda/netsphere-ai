@@ -12,6 +12,7 @@ from app.api.deps import (
     get_db,
     get_user_permissions,
     get_user_roles,
+    require_human_session,
 )
 from app.core.config import settings
 from app.core.metrics import FAILED_LOGINS
@@ -96,14 +97,16 @@ async def register(user_data: UserCreate, db: AsyncSession = Depends(get_db)):
     return user
 
 
-async def _issue_session(db: AsyncSession, user: User, request: Optional[Request]) -> TokenResponse:
+async def _issue_session(
+    db: AsyncSession, user: User, request: Optional[Request], amr: Optional[List[str]] = None
+) -> TokenResponse:
     """Create a token pair and persist the refresh-token session."""
     user.last_login = datetime.now(timezone.utc)
     roles_result = await db.execute(
         select(Role.name).join(UserRole).where(UserRole.user_id == user.id)
     )
     roles = list(roles_result.scalars().all())
-    tokens = create_token_pair(user.id, roles=roles)
+    tokens = create_token_pair(user.id, roles=roles, amr=amr or ["pwd"])
 
     session = SessionModel(
         user_id=user.id,
@@ -191,7 +194,31 @@ async def mfa_login(
     if not _consume_mfa_code(user, body.code):
         raise HTTPException(status_code=401, detail="Invalid MFA code")
 
-    return await _issue_session(db, user, request)
+    return await _issue_session(db, user, request, amr=["pwd", "otp"])
+
+
+@router.post("/mfa/step-up", response_model=RefreshTokenResponse)
+async def mfa_step_up(
+    body: MFAVerifyRequest,
+    current_user: User = Depends(require_human_session),
+    db: AsyncSession = Depends(get_db),
+):
+    """Re-confirm MFA in an existing session; returns an access token valid for approvals."""
+    if not current_user.mfa_enabled:
+        raise HTTPException(status_code=400, detail="MFA is not enabled for this account")
+    if not _consume_mfa_code(current_user, body.code):
+        raise HTTPException(status_code=401, detail="Invalid MFA code")
+    roles_result = await db.execute(
+        select(Role.name).join(UserRole).where(UserRole.user_id == current_user.id)
+    )
+    access_token = create_access_token(
+        current_user.id, roles=list(roles_result.scalars().all()), amr=["pwd", "otp"]
+    )
+    await db.commit()
+    return RefreshTokenResponse(
+        access_token=access_token,
+        expires_in=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
 
 
 @router.post("/refresh", response_model=RefreshTokenResponse)

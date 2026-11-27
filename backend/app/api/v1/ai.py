@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from app.api.deps import get_current_active_user, get_db
+from app.api.deps import get_current_active_user, get_db, require_fresh_mfa_session, require_human_session
 import logging
 
-from app.core.exceptions import NotFoundError, ValidationError, ServiceUnavailableError
+from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError, ServiceUnavailableError
 from app.services.ai_assistant import (
     TOOL_SPECS,
     ActionError,
@@ -172,6 +172,8 @@ async def _decide(action_id: UUID, approve: bool, reason: Optional[str], user, d
         action = await resolve_action(db, action_id, user, approve=approve, reason=reason)
     except ActionError as exc:
         await db.commit()  # keep an "expired" transition
+        if exc.status_code == 403:
+            raise ForbiddenError(str(exc), code="SELF_APPROVAL_FORBIDDEN" if "requested this action" in str(exc) else "FORBIDDEN")
         raise HTTPException(status_code=exc.status_code, detail=str(exc))
     start_run = getattr(action, "_start_automation_run", None)
     await db.commit()
@@ -188,7 +190,7 @@ async def _decide(action_id: UUID, approve: bool, reason: Optional[str], user, d
 @router.post("/actions/{action_id}/approve", response_model=AIPendingActionResponse)
 async def approve_action(
     action_id: UUID,
-    current_user = Depends(get_current_active_user),
+    current_user = Depends(require_fresh_mfa_session),
     db: AsyncSession = Depends(get_db),
 ):
     """Approve and execute an AI-proposed change. Requires the tool's permission."""
@@ -199,7 +201,7 @@ async def approve_action(
 async def reject_action(
     action_id: UUID,
     body: Optional[ActionDecision] = None,
-    current_user = Depends(get_current_active_user),
+    current_user = Depends(require_human_session),
     db: AsyncSession = Depends(get_db),
 ):
     """Reject an AI-proposed change."""

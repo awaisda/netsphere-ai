@@ -901,6 +901,11 @@ async def resolve_action(
     if not has_permission(await load_permissions(db, user), *spec.permission):
         raise ActionError(f"Permission denied: {spec.permission[0]}.{spec.permission[1]} is required", 403)
 
+    if approve and action.requested_by is not None and action.requested_by == user.id:
+        # Four-eyes: whoever asked for the change (in chat or through their MCP key)
+        # cannot also be the one who approves it.
+        raise ActionError("You requested this action; a different MFA-verified user must approve it.", 403)
+
     now = datetime.now(timezone.utc)
     action.resolved_by = user.id
     action.resolved_at = now

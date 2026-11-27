@@ -63,10 +63,13 @@ async def test_action_is_queued_then_only_permitted_user_can_approve(client, adm
     assert forbidden.status_code == 403
     assert all(a["id"] != action_id for a in (await client.get("/ai/actions", headers=viewer)).json())
 
-    approved = await client.post(f"/ai/actions/{action_id}/approve", headers=admin)
+    from tests.integration.helpers import create_mfa_approver
+
+    approver, _, _ = await create_mfa_approver(client, "agent-approver")
+    approved = await client.post(f"/ai/actions/{action_id}/approve", headers=approver)
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
     assert (await client.get(f"/topology/nodes/{node['id']}", headers=admin)).json()["status"] == "maintenance"
-    assert (await client.post(f"/ai/actions/{action_id}/approve", headers=admin)).status_code == 400
+    assert (await client.post(f"/ai/actions/{action_id}/approve", headers=approver)).status_code == 400
 
     async with db_manager.session() as db:
         stored = await db.get(NetworkNode, node["id"])
@@ -85,7 +88,10 @@ async def test_expired_action_cannot_be_approved(client, admin):
         queued = await execute_tool(db, user, "set_node_status", {"node": "agent-sw-2", "status": "offline"})
         action = await db.get(AIPendingAction, queued["action_id"])
         action.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
-    response = await client.post(f"/ai/actions/{queued['action_id']}/approve", headers=admin)
+    from tests.integration.helpers import create_mfa_approver
+
+    approver, _, _ = await create_mfa_approver(client, "agent-approver")
+    response = await client.post(f"/ai/actions/{queued['action_id']}/approve", headers=approver)
     assert response.status_code == 400 and "expired" in response.json()["detail"]
 
 

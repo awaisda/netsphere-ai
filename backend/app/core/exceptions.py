@@ -63,10 +63,10 @@ class UnauthorizedError(AppException):
 
 
 class ForbiddenError(AppException):
-    def __init__(self, message: str = "Insufficient permissions"):
+    def __init__(self, message: str = "Insufficient permissions", code: str = "FORBIDDEN"):
         super().__init__(
             message=message,
-            code="FORBIDDEN",
+            code=code,
             status_code=status.HTTP_403_FORBIDDEN,
         )
 

@@ -21,6 +21,7 @@ api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 async def get_current_user_id(
+    request: Request,
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security),
     api_key: Optional[str] = Depends(api_key_header),
     db: AsyncSession = Depends(get_db),
@@ -31,6 +32,8 @@ async def get_current_user_id(
             token_payload = decode_token(credentials.credentials)
             if token_payload.type != "access":
                 raise UnauthorizedError("Invalid token type")
+            request.state.credential_type = "session"
+            request.state.token_payload = token_payload
             return UUID(token_payload.sub)
         except ValueError as e:
             raise UnauthorizedError(str(e))
@@ -45,6 +48,8 @@ async def get_current_user_id(
             if api_key_obj.expires_at and api_key_obj.expires_at <= now:
                 raise UnauthorizedError("API key has expired")
             api_key_obj.last_used_at = now
+            request.state.credential_type = "api_key"
+            request.state.api_key_scopes = list(api_key_obj.scopes or [])
             return api_key_obj.user_id
         raise UnauthorizedError("Invalid API key")
     
@@ -131,6 +136,42 @@ def require_permission(resource: str, action: str):
             return current_user
         raise ForbiddenError(f"Permission denied: {resource}.{action}")
     return permission_checker
+
+
+APPROVAL_MFA_MAX_AGE_SECONDS = 15 * 60
+
+
+async def require_human_session(
+    request: Request,
+    current_user: User = Depends(get_current_active_user),
+) -> User:
+    """Only an interactive login session may decide on approvals: never an API key
+    (which is what MCP clients and other automated callers hold)."""
+    if getattr(request.state, "credential_type", None) != "session":
+        raise ForbiddenError(
+            "Approvals require a signed-in user session; API keys and MCP clients cannot approve.",
+            code="HUMAN_SESSION_REQUIRED",
+        )
+    return current_user
+
+
+async def require_fresh_mfa_session(
+    request: Request,
+    current_user: User = Depends(require_human_session),
+) -> User:
+    """Human session that completed MFA within the last 15 minutes."""
+    if not current_user.mfa_enabled:
+        raise ForbiddenError("Enable MFA on your account before approving changes.", code="MFA_NOT_ENABLED")
+    payload = getattr(request.state, "token_payload", None)
+    now = int(time.time())
+    if (
+        payload is None
+        or "otp" not in (payload.amr or [])
+        or not payload.auth_time
+        or now - payload.auth_time > APPROVAL_MFA_MAX_AGE_SECONDS
+    ):
+        raise ForbiddenError("Confirm with your MFA code to approve.", code="MFA_STEP_UP_REQUIRED")
+    return current_user
 
 
 def require_role(role_name: str):
