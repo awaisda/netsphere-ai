@@ -312,6 +312,20 @@ class SnmpConfigIn(BaseModel):
         return self
 
 
+class SshConfigIn(BaseModel):
+    """Write-only login for config backup; encrypted at rest, never returned."""
+
+    username: str = Field(min_length=1, max_length=100)
+    password: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    private_key: Optional[str] = Field(default=None, min_length=20, max_length=20000)
+
+    @model_validator(mode="after")
+    def _one_secret(self):
+        if bool(self.password) == bool(self.private_key):
+            raise ValueError("provide exactly one of password or private_key")
+        return self
+
+
 class SnmpStatusResponse(BaseModel):
     configured: bool
     version: Optional[str] = None

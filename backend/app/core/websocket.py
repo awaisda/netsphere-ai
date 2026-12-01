@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 EVENT_RESOURCES = {
     "alert": "monitoring", "security": "security", "diagnostic": "diagnostics",
     "automation": "automation", "simulation": "simulation", "cloud": "cloud",
-    "ai": "ai", "node": "topology", "topology": "topology",
+    "ai": "ai", "node": "topology", "topology": "topology", "config": "topology",
 }
 
 

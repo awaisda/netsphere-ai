@@ -6,13 +6,16 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_active_user, get_db, require_permission
 from app.core.exceptions import NotFoundError, ConflictError, ValidationError
-from app.models import DeviceMetric, NetworkNode, NetworkConnection, NodeStatusHistory
+from app.models import ConfigSnapshot, DeviceMetric, NetworkNode, NetworkConnection, NodeStatusHistory
+from app.core.crypto import decrypt
+from app.core.websocket import broadcast_event
+from app.services.config_backup import BackupError, backup_node, set_ssh_config, unified_diff
 from app.services.polling import discover_links, get_snmp_config, poll_node, set_snmp_config
 from app.schemas import (
     NodeCreate, NodeUpdate, NodeResponse, NodeDetailResponse,
     ConnectionCreate, ConnectionResponse, TopologyGraph, PathResponse,
     NodeStatusResponse, TopologyFilters, PaginatedResponse, NodeType, NodeStatus,
-    SnmpConfigIn, SnmpStatusResponse, PollResultResponse,
+    SnmpConfigIn, SnmpStatusResponse, PollResultResponse, SshConfigIn,
 )
 import logging
 
@@ -166,6 +169,89 @@ async def poll_node_now(
     await db.commit()
     after = await db.scalar(select(func.count()).select_from(DeviceMetric).where(DeviceMetric.node_id == node.id))
     return PollResultResponse(reachable=result.reachable, metrics_recorded=after - before, links_discovered=links, error=result.error)
+
+
+@router.put("/nodes/{node_id}/ssh", response_model=SnmpStatusResponse)
+async def set_node_ssh(
+    node_id: UUID,
+    config: SshConfigIn,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Store the SSH login used for config backup (encrypted; write-only)."""
+    node = await _node_or_404(db, node_id)
+    set_ssh_config(node, config.model_dump(exclude_none=True))
+    await db.commit()
+    return SnmpStatusResponse(configured=True, version="ssh")
+
+
+@router.post("/nodes/{node_id}/backup")
+async def backup_node_config(
+    node_id: UUID,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Fetch the running config now (read-only command) and store a snapshot if it changed."""
+    node = await _node_or_404(db, node_id)
+    try:
+        outcome = await backup_node(db, node)
+    except BackupError as exc:
+        raise ValidationError(str(exc))
+    await db.commit()
+    if outcome.get("changed"):
+        await broadcast_event("config.changed", {"node_id": str(node.id), "snapshot_id": outcome["snapshot_id"]})
+    return outcome
+
+
+# Configs contain secrets: reading them needs topology:write, not just read.
+@router.get("/nodes/{node_id}/configs")
+async def list_node_configs(
+    node_id: UUID,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    await _node_or_404(db, node_id)
+    rows = (await db.execute(
+        select(ConfigSnapshot).where(ConfigSnapshot.node_id == node_id).order_by(ConfigSnapshot.taken_at.desc(), ConfigSnapshot.id.desc()).limit(100)
+    )).scalars().all()
+    return {"snapshots": [{"id": r.id, "taken_at": r.taken_at, "sha256": r.sha256, "size_bytes": r.size_bytes} for r in rows]}
+
+
+@router.get("/configs/{snapshot_id}")
+async def get_config_snapshot(
+    snapshot_id: int,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    snapshot = await db.get(ConfigSnapshot, snapshot_id)
+    if not snapshot:
+        raise NotFoundError("Config snapshot", str(snapshot_id))
+    return {"id": snapshot.id, "node_id": snapshot.node_id, "taken_at": snapshot.taken_at, "content": decrypt(snapshot.content_encrypted)}
+
+
+@router.get("/nodes/{node_id}/configs/diff")
+async def diff_node_configs(
+    node_id: UUID,
+    from_id: Optional[int] = Query(None, alias="from"),
+    to_id: Optional[int] = Query(None, alias="to"),
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Unified diff between two snapshots (default: the latest two)."""
+    await _node_or_404(db, node_id)
+    if from_id is None or to_id is None:
+        latest = (await db.execute(
+            select(ConfigSnapshot).where(ConfigSnapshot.node_id == node_id).order_by(ConfigSnapshot.taken_at.desc(), ConfigSnapshot.id.desc()).limit(2)
+        )).scalars().all()
+        if len(latest) < 2:
+            raise ValidationError("Need at least two snapshots to diff")
+        to_snap, from_snap = latest
+    else:
+        from_snap, to_snap = await db.get(ConfigSnapshot, from_id), await db.get(ConfigSnapshot, to_id)
+        if not from_snap or not to_snap or from_snap.node_id != node_id or to_snap.node_id != node_id:
+            raise NotFoundError("Config snapshot", f"{from_id}/{to_id}")
+    diff = unified_diff(decrypt(from_snap.content_encrypted), decrypt(to_snap.content_encrypted), f"snapshot {from_snap.id}", f"snapshot {to_snap.id}")
+    return {"from": from_snap.id, "to": to_snap.id, "identical": not diff, "diff": diff}
 
 
 @router.patch("/nodes/{node_id}", response_model=NodeResponse)

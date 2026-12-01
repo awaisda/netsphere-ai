@@ -388,6 +388,7 @@ class NetworkNode(Base):
     labels: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
     # Fernet-encrypted JSON (SNMP community / v3 keys). Never returned by the API, never logged.
     snmp_config_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ssh_config_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # config-backup login
     created_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
@@ -1270,6 +1271,19 @@ class NetworkImpairment(Base):
         Index("ix_network_impairments_topology", "topology_id"),
         Index("ix_network_impairments_active", "topology_id", "active"),
     )
+
+
+class ConfigSnapshot(Base):
+    __tablename__ = "config_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    node_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("network_nodes.id", ondelete="CASCADE"), nullable=False)
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_encrypted: Mapped[str] = mapped_column(Text, nullable=False)  # Fernet; configs contain secrets
+
+    __table_args__ = (Index("ix_config_snapshots_node_time", "node_id", "taken_at"),)
 
 
 class SyslogEvent(Base):

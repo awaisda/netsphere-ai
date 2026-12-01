@@ -36,6 +36,10 @@ celery_app.conf.update(
     task_compression="gzip",
     # Beat schedule for periodic tasks
     beat_schedule={
+        "backup-device-configs": {
+            "task": "app.tasks.config_backup.backup_all_configs",
+            "schedule": 86400.0,
+        },
         "poll-snmp-devices": {
             "task": "app.tasks.polling.poll_snmp_devices",
             "schedule": 60.0,
