@@ -32,6 +32,8 @@ async def get_topology(
     status: Optional[List[NodeStatus]] = Query(None),
     include_connections: bool = Query(True),
     depth: int = Query(3, ge=1, le=10),
+    limit: Optional[int] = Query(None, ge=1, le=10000, description="Page size for very large estates (default: all nodes)"),
+    offset: int = Query(0, ge=0),
     current_user = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -44,6 +46,9 @@ async def get_topology(
     if filters.status:
         query = query.where(NetworkNode.status.in_(filters.status))
     
+    query = query.order_by(NetworkNode.name, NetworkNode.id)
+    if limit is not None:
+        query = query.offset(offset).limit(limit)
     result = await db.execute(query)
     nodes = result.scalars().all()
     

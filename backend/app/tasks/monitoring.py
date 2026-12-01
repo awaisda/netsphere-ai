@@ -140,6 +140,19 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
 
 
 @shared_task
+def rollup_metrics():
+    """Hourly summaries of raw samples (beat: every 10 minutes; idempotent)."""
+    return run_async(_rollup_metrics_async())
+
+
+async def _rollup_metrics_async():
+    from app.services.rollup import rollup_recent
+
+    async with db_manager.session() as db:
+        return await rollup_recent(db)
+
+
+@shared_task
 def detect_anomalies():
     """Statistical anomaly scan over recent metrics (beat: every 5 minutes)."""
     return run_async(_detect_anomalies_async())

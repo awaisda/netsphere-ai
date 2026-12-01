@@ -250,6 +250,24 @@ class AuditActionEnum(str, enum.Enum):
 # USERS & AUTHENTICATION
 # ============================================================================
 
+class MetricRollupHourly(Base):
+    __tablename__ = "metric_rollups_hourly"
+
+    node_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("network_nodes.id", ondelete="CASCADE"), primary_key=True)
+    metric_definition_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("metric_definitions.id", ondelete="CASCADE"), primary_key=True)
+    interface: Mapped[str] = mapped_column(String(100), primary_key=True, default="")
+    bucket: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    avg_value: Mapped[float] = mapped_column(Float, nullable=False)
+    min_value: Mapped[float] = mapped_column(Float, nullable=False)
+    max_value: Mapped[float] = mapped_column(Float, nullable=False)
+    samples: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __table_args__ = (
+        Index("ix_metric_rollups_bucket", "bucket"),
+        Index("ix_metric_rollups_definition", "metric_definition_id"),
+    )
+
+
 class NotificationChannel(Base):
     """Where new alerts are sent. The URL is a secret (webhooks grant posting rights) and is stored encrypted."""
 

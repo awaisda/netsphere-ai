@@ -40,6 +40,10 @@ celery_app.conf.update(
             "task": "app.tasks.config_backup.backup_all_configs",
             "schedule": 86400.0,
         },
+        "rollup-metrics": {
+            "task": "app.tasks.monitoring.rollup_metrics",
+            "schedule": 600.0,
+        },
         "detect-anomalies": {
             "task": "app.tasks.monitoring.detect_anomalies",
             "schedule": 300.0,

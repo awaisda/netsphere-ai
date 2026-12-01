@@ -43,15 +43,24 @@ class PrometheusClient:
             await self._client.aclose()
         self._client = None
 
+    _health: tuple = (0.0, False)  # (checked at, result): a dead Prometheus must not slow every request
+
     async def healthy(self) -> bool:
         if not self.enabled:
             return False
+        import time
+
+        checked_at, result = self._health
+        if time.monotonic() - checked_at < (15 if result else 30):
+            return result
         try:
-            response = await self._get_client().get("/-/healthy")
-            return response.status_code == 200
+            response = await self._get_client().get("/-/healthy", timeout=2)
+            result = response.status_code == 200
         except Exception as exc:  # pragma: no cover - depends on deployment
             logger.debug("Prometheus health check failed: %s", exc)
-            return False
+            result = False
+        self._health = (time.monotonic(), result)
+        return result
 
     async def query_range(
         self,
@@ -200,6 +209,11 @@ async def query_metrics(
             select(MetricDefinition.name).order_by(MetricDefinition.name).limit(25)
         )
         resolved_names = list(result.scalars().all())
+
+    from app.services.rollup import LONG_RANGE, query_rollups
+
+    if end - start > LONG_RANGE:  # long charts: hourly rollups, never a scan over raw samples
+        return await query_rollups(db, metric_names, start, end, node_ids)
 
     if resolved_names and await prometheus.healthy():
         rows = await query_prometheus_metrics(

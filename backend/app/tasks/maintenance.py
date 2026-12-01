@@ -69,6 +69,8 @@ def cleanup_old_data():
 
 async def _cleanup_old_data_async():
     """Clean up old data."""
+    from sqlalchemy import text
+
     async with db_manager.session() as db:
         now = datetime.now(timezone.utc)
         
@@ -89,8 +91,6 @@ async def _cleanup_old_data_async():
         )
         
         # Clean up old audit logs (keep 1 year); the append-only trigger allows it only when flagged.
-        from sqlalchemy import text
-
         await db.execute(text("SET LOCAL app.audit_retention = 'on'"))
         audit_cutoff = now - timedelta(days=365)
         await db.execute(
@@ -113,12 +113,12 @@ async def _cleanup_old_data_async():
             delete(NodeStatusHistory).where(NodeStatusHistory.checked_at < history_cutoff)
         )
         
-        # Clean up old device metrics (keep based on metric definition retention)
-        # This is more complex - for now keep 30 days
-        metrics_cutoff = now - timedelta(days=30)
-        await db.execute(
-            delete(DeviceMetric).where(DeviceMetric.recorded_at < metrics_cutoff)
-        )
+        # Raw samples are short-lived; hourly rollups (400 days) carry the history.
+        from app.core.config import settings
+        from app.services.rollup import purge_raw
+
+        await purge_raw(db, settings.METRICS_RAW_RETENTION_DAYS, now)
+        await db.execute(text("DELETE FROM metric_rollups_hourly WHERE bucket < :cutoff"), {"cutoff": now - timedelta(days=400)})
         
         await db.commit()
         logger.info("Old data cleanup completed")

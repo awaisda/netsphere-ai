@@ -14,17 +14,33 @@ from app.tasks.runner import run_async
 logger = logging.getLogger(__name__)
 
 
+def chunked(items: list, size: int) -> list:
+    return [items[i:i + size] for i in range(0, len(items), max(1, size))]
+
+
+async def pollable_node_ids() -> list:
+    async with db_manager.session() as db:
+        return [str(i) for i in (await db.execute(
+            select(NetworkNode.id).where(NetworkNode.snmp_config_encrypted.isnot(None), NetworkNode.management_ip.isnot(None))
+        )).scalars()]
+
+
 @shared_task
 def poll_snmp_devices():
-    """Poll every node that has SNMP configured (beat: every minute)."""
-    return run_async(poll_all_nodes())
+    """Beat entry (every minute): fan the devices out as chunks so every Celery worker shares the load."""
+    ids = run_async(pollable_node_ids())
+    for chunk in chunked(ids, settings.POLL_CHUNK_SIZE):
+        poll_chunk.delay(chunk)
+    return len(ids)
 
 
-async def poll_all_nodes(client=None, concurrency: int = 20) -> int:
-    async with db_manager.session() as db:
-        ids = list((await db.execute(
-            select(NetworkNode.id).where(NetworkNode.snmp_config_encrypted.isnot(None), NetworkNode.management_ip.isnot(None))
-        )).scalars())
+@shared_task
+def poll_chunk(node_ids: list):
+    return run_async(poll_all_nodes(node_ids=node_ids))
+
+
+async def poll_all_nodes(client=None, concurrency: int = 20, node_ids: list | None = None) -> int:
+    ids = node_ids if node_ids is not None else await pollable_node_ids()
     gate = asyncio.Semaphore(concurrency)
 
     async def one(node_id):

@@ -82,6 +82,10 @@ async def test_tenants_are_isolated_end_to_end(client, admin):
     alerts_a = (await client.get("/monitoring/alerts", headers=user_a)).json()["items"]
     alerts_b = (await client.get("/monitoring/alerts", headers=user_b)).json()["items"]
     assert {a["node_id"] for a in alerts_a} == {a1["id"]} and {a["node_id"] for a in alerts_b} == {b1["id"]}
+    from app.services.rollup import rollup_recent
+
+    async with db_manager.session() as db:
+        await rollup_recent(db)
     window = {"start": "2020-01-01T00:00:00Z", "end": "2100-01-01T00:00:00Z"}
     series_b = (await client.get("/monitoring/metrics", params=window, headers=user_b)).json()["results"]
     assert all(s["labels"]["node_id"] != a1["id"] for s in series_b)
