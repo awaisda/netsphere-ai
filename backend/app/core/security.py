@@ -6,7 +6,7 @@ import hmac
 import secrets
 import bcrypt
 import pyotp
-from jose import jwt, JWTError, ExpiredSignatureError
+import jwt
 from pydantic import BaseModel, ValidationError
 from app.core.config import settings
 
@@ -85,6 +85,18 @@ def validate_password_strength(password: str) -> List[str]:
     return errors
 
 
+JWT_AUDIENCE = "netsphere"
+
+
+def _sign(claims: Dict[str, Any]) -> str:
+    """Sign with the RS key pair when configured, otherwise HS256 with JWT_SECRET_KEY."""
+    claims = {**claims, "aud": JWT_AUDIENCE}
+    private_key = settings.get_jwt_private_key()
+    if private_key:
+        return jwt.encode(claims, private_key, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(claims, settings.JWT_SECRET_KEY, algorithm="HS256")
+
+
 def create_access_token(
     subject: UUID,
     scopes: List[str] = None,
@@ -109,10 +121,7 @@ def create_access_token(
         "auth_time": auth_time or int(datetime.now(timezone.utc).timestamp()),
     }
 
-    private_key = settings.get_jwt_private_key()
-    if private_key:
-        return jwt.encode(to_encode, private_key, algorithm=settings.JWT_ALGORITHM)
-    return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm="HS256")
+    return _sign(to_encode)
 
 
 def create_refresh_token(subject: UUID) -> str:
@@ -126,35 +135,24 @@ def create_refresh_token(subject: UUID) -> str:
         "jti": secrets.token_urlsafe(16),
     }
 
-    private_key = settings.get_jwt_private_key()
-    if private_key:
-        return jwt.encode(to_encode, private_key, algorithm=settings.JWT_ALGORITHM)
-    return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm="HS256")
+    return _sign(to_encode)
 
 
 def decode_token(token: str) -> TokenPayload:
     public_key = settings.get_jwt_public_key()
+    key, algorithms = (public_key, [settings.JWT_ALGORITHM]) if public_key else (settings.JWT_SECRET_KEY, ["HS256"])
     try:
-        if public_key:
-            payload = jwt.decode(
-                token,
-                public_key,
-                algorithms=[settings.JWT_ALGORITHM],
-                audience="netsphere",
-            )
-        else:
-            payload = jwt.decode(
-                token,
-                settings.JWT_SECRET_KEY,
-                algorithms=["HS256"],
-                audience="netsphere",
-            )
+        payload = jwt.decode(
+            token,
+            key,
+            algorithms=algorithms,
+            audience=JWT_AUDIENCE,
+            options={"require": ["exp", "iat", "sub", "aud"]},
+        )
         return TokenPayload(**payload)
-    except ExpiredSignatureError:
+    except jwt.ExpiredSignatureError:
         raise ValueError("Token has expired")
-    except (JWTError, ValidationError) as e:
-        # python-jose has no InvalidTokenError (that is PyJWT); JWTError is the base
-        # class for malformed/forged tokens. ValidationError covers bad payloads.
+    except (jwt.PyJWTError, ValidationError) as e:
         raise ValueError(f"Invalid token: {str(e)}")
 
 
@@ -167,10 +165,7 @@ def create_mfa_token(subject: UUID) -> str:
         "iat": int(now.timestamp()),
         "type": "mfa",
     }
-    private_key = settings.get_jwt_private_key()
-    if private_key:
-        return jwt.encode(to_encode, private_key, algorithm=settings.JWT_ALGORITHM)
-    return jwt.encode(to_encode, settings.JWT_SECRET_KEY, algorithm="HS256")
+    return _sign(to_encode)
 
 
 def create_token_pair(
