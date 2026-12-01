@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: ["**"]   # every branch, so feature branches get feedback before a PR exists
   pull_request:
+  workflow_dispatch:  # Actions tab -> Run workflow
 
 concurrency:
   group: ci-${{ github.ref }}
