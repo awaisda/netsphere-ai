@@ -1,8 +1,10 @@
 # Project status (2026-12-01)
 
+Latest round (branch `phase4-market`): Slack/webhook alerts, maintenance windows, service report, hourly rollups + retention, sharded polling, benchmark. See `docs/MARKET_READINESS.md` for the scorecard and `docs/OPERATIONS.md` for measured sizing.
+
 Local branches, not pushed by the assistant (the owner pushes): `phase0-safety-foundation` → `phase1-collector` → `phase3-intelligence`
 (the last one contains everything below).
-Backend: **129 tests passing, 83% coverage.** Frontend: `tsc -b` clean, 6 Vitest tests pass, production build OK.
+Backend: **143 tests passing, 84% coverage.** Frontend: `tsc -b` clean, 7 Vitest tests pass, production build OK.
 
 ## Done and tested
 | Area | What works | Evidence |

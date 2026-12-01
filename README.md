@@ -3,6 +3,13 @@
 Network operations platform: topology, IPAM, monitoring/alerting, security, diagnostics,
 automation with approvals, a simulation lab, cloud inventory and an AI assistant.
 
+**What it does for an MSP/ISP:** discovers devices (SNMP sweep, LLDP), polls metrics, receives syslog, backs up and diffs
+configs (MikroTik, Cisco), raises alerts (rules + statistical anomalies) grouped into incidents with a suggested root cause,
+notifies Slack/webhooks, pauses alerts during maintenance, produces customer service reports, isolates customers (tenants),
+and lets an AI assistant investigate and *propose* fixes that only a different MFA-verified human can approve.
+See `docs/STATUS.md` (what is done and not verified), `docs/OPERATIONS.md` (sizing from measurements, install, backup),
+`docs/MARKET_READINESS.md` (scorecard).
+
 - `backend/` FastAPI + SQLAlchemy (async, PostgreSQL) + Celery
 - `frontend/` React 19 + Vite + TanStack Query
 - `infrastructure/` docker compose, Prometheus, Grafana, Alertmanager
