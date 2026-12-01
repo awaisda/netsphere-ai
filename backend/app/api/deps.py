@@ -9,7 +9,14 @@ from app.core.database import get_db
 from app.core.security import decode_token, TokenPayload, verify_api_key
 from app.core.exceptions import UnauthorizedError, ForbiddenError
 from app.core.config import settings
-from app.core.permissions import has_permission
+from app.core.permissions import (
+    current_api_key_scopes,
+    has_permission,
+    load_permissions,
+    normalize_scopes,
+    route_scope,
+    scope_allows,
+)
 from app.models import User, UserRole, Role, Session as SessionModel, APIKey
 import logging
 import time
@@ -27,6 +34,8 @@ async def get_current_user_id(
     db: AsyncSession = Depends(get_db),
 ) -> UUID:
     """Extract and validate user ID from JWT token or API key."""
+    # Reset per request: keep-alive connections can reuse the same task/context.
+    current_api_key_scopes.set(None)
     if credentials:
         try:
             token_payload = decode_token(credentials.credentials)
@@ -47,9 +56,16 @@ async def get_current_user_id(
             now = datetime.now(timezone.utc)
             if api_key_obj.expires_at and api_key_obj.expires_at <= now:
                 raise UnauthorizedError("API key has expired")
+            scopes = normalize_scopes(api_key_obj.scopes)
+            resource, action = route_scope(request.url.path, request.method)
+            if not scope_allows(scopes, resource, action):
+                raise ForbiddenError(
+                    f"API key scope does not allow {resource}:{action}", code="API_KEY_SCOPE_DENIED"
+                )
             api_key_obj.last_used_at = now
             request.state.credential_type = "api_key"
-            request.state.api_key_scopes = list(api_key_obj.scopes or [])
+            request.state.api_key_scopes = scopes
+            current_api_key_scopes.set(scopes)
             return api_key_obj.user_id
         raise UnauthorizedError("Invalid API key")
     
@@ -101,25 +117,11 @@ async def get_user_roles(
 
 
 async def get_user_permissions(
-    user_id: UUID = Depends(get_current_user_id),
+    current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, List[str]]:
-    """Get user's combined permissions from all roles."""
-    result = await db.execute(
-        select(Role.permissions)
-        .join(UserRole, UserRole.role_id == Role.id)
-        .where(UserRole.user_id == user_id)
-    )
-    all_permissions = {}
-    for perm_dict in result.scalars().all():
-        for resource, actions in perm_dict.items():
-            if resource not in all_permissions:
-                all_permissions[resource] = []
-            all_permissions[resource].extend(actions)
-    # Deduplicate
-    for resource in all_permissions:
-        all_permissions[resource] = list(set(all_permissions[resource]))
-    return all_permissions
+    """Effective permissions: roles (superuser = all) restricted by API-key scopes."""
+    return await load_permissions(db, current_user)
 
 
 def require_permission(resource: str, action: str):
@@ -132,7 +134,8 @@ def require_permission(resource: str, action: str):
         current_user: User = Depends(get_current_active_user),
         permissions: Dict[str, List[str]] = Depends(get_user_permissions),
     ) -> User:
-        if current_user.is_superuser or has_permission(permissions, resource, action):
+        # Superusers already get {"*": ["*"]}, narrowed by API-key scopes if any.
+        if has_permission(permissions, resource, action):
             return current_user
         raise ForbiddenError(f"Permission denied: {resource}.{action}")
     return permission_checker

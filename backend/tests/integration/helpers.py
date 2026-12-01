@@ -37,3 +37,12 @@ async def create_mfa_approver(client, username: str, password: str = "Approver-P
     assert challenge.get("mfa_required"), challenge
     tokens = (await client.post("/auth/mfa/login", json={"mfa_token": challenge["mfa_token"], "code": totp.now()})).json()
     return {"Authorization": f"Bearer {tokens['access_token']}"}, user_id, totp
+
+
+def fresh_mcp_session_manager():
+    """StreamableHTTPSessionManager.run() works once per instance; give each test its own."""
+    import app.mcp_server as mcp_server
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+
+    mcp_server.session_manager = StreamableHTTPSessionManager(app=mcp_server.server, stateless=True, json_response=True)
+    return mcp_server.session_manager

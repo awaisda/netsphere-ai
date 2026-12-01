@@ -1,4 +1,4 @@
-import { Card, Button, Input, Tabs, Badge, Alert, Modal, LoadingSpinner } from '../../components/ui';
+import { Card, Button, Input, Select, Tabs, Badge, Alert, Modal, LoadingSpinner } from '../../components/ui';
 import { User, Shield, Key, Plus, Key as KeyIcon, Copy, Monitor } from 'lucide-react';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +7,13 @@ import { api } from '../../api/client';
 import { describeError, useAuth, useAuthStore } from '../../stores/auth';
 import { toast } from '../../stores/toast';
 import type { MFAEnableResponse, UUID } from '../../types/api';
+
+// API-key scopes are resource:action; MCP/AI clients should use the narrowest preset that works.
+const SCOPE_PRESETS: Record<string, { label: string; scopes: string[] }> = {
+  read: { label: 'Read only (recommended for MCP clients)', scopes: ['*:read'] },
+  ai: { label: 'Read + AI chat', scopes: ['*:read', 'ai:write'] },
+  full: { label: 'Full access (read + write)', scopes: ['*:*'] },
+};
 
 const copy = async (text: string) => {
   try {
@@ -281,6 +288,7 @@ function ApiKeysTab() {
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState('');
   const [expiresInDays, setExpiresInDays] = useState('90');
+  const [scopePreset, setScopePreset] = useState('read');
   const [createdKey, setCreatedKey] = useState<string | null>(null);
 
   const { data: apiKeys, isLoading } = useQuery({ queryKey: ['api-keys'], queryFn: () => api.getApiKeys() });
@@ -290,7 +298,7 @@ function ApiKeysTab() {
     mutationFn: () => {
       const days = Number(expiresInDays);
       const expires_at = days > 0 ? new Date(Date.now() + days * 86_400_000).toISOString() : undefined;
-      return api.createApiKey({ name: name.trim(), scopes: [], expires_at });
+      return api.createApiKey({ name: name.trim(), scopes: SCOPE_PRESETS[scopePreset].scopes, expires_at });
     },
     onSuccess: (created) => {
       setCreatedKey(created.key);
@@ -334,6 +342,7 @@ function ApiKeysTab() {
                 <div>
                   <p className="font-medium">{key.name}</p>
                   <p className="text-sm text-dark-500 font-mono">{key.key_prefix}••••••••</p>
+                  <p className="text-xs text-dark-500">Scopes: {key.scopes.length ? key.scopes.join(', ') : '*:read (legacy key)'}</p>
                   <p className="text-xs text-dark-400">
                     Created {new Date(key.created_at).toLocaleDateString()}
                     {key.expires_at ? ` · expires ${new Date(key.expires_at).toLocaleDateString()}` : ' · never expires'}
@@ -364,6 +373,15 @@ function ApiKeysTab() {
           }}
         >
           <Input label="Key name" value={name} onChange={(e) => setName(e.target.value)} placeholder="CI pipeline" required />
+          <Select
+            label="Access"
+            value={scopePreset}
+            onChange={(e) => setScopePreset(e.target.value)}
+            options={Object.entries(SCOPE_PRESETS).map(([value, preset]) => ({ value, label: preset.label }))}
+          />
+          <p className="text-xs text-dark-500 -mt-2">
+            Keys never get more than your own role allows, and can never approve AI actions.
+          </p>
           <Input label="Expires in (days)" type="number" min={0} value={expiresInDays} onChange={(e) => setExpiresInDays(e.target.value)} helperText="0 = never expires" />
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setShowCreate(false)}>Cancel</Button>

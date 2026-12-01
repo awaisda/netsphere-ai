@@ -150,8 +150,20 @@ class MFAVerifyRequest(BaseModel):
 
 class APIKeyCreate(BaseModel):
     name: str = Field(max_length=100)
-    scopes: List[str] = Field(default_factory=list)
+    # resource:action, e.g. "topology:read", "*:read", "*:*". Required: no implicit full access.
+    scopes: List[str] = Field(min_length=1, max_length=50)
     expires_at: Optional[datetime] = None
+
+    @field_validator("scopes")
+    @classmethod
+    def _valid_scopes(cls, scopes: List[str]) -> List[str]:
+        from app.core.permissions import RESOURCES, SCOPE_PATTERN
+
+        for scope in scopes:
+            match = SCOPE_PATTERN.match(scope)
+            if not match or (match.group(1) != "*" and match.group(1) not in RESOURCES):
+                raise ValueError(f"Invalid scope '{scope}'. Use resource:action, e.g. topology:read, *:read, *:*")
+        return sorted(set(scopes))
 
 
 class APIKeyResponse(BaseSchema):

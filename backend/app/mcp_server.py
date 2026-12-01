@@ -37,6 +37,15 @@ INSTRUCTIONS = (
 
 async def authenticate_headers(headers: Any) -> Optional[UUID]:
     """Resolve the user from a Bearer JWT, a Bearer API key, or an X-API-Key header."""
+    user_id, _ = await authenticate_with_scopes(headers)
+    return user_id
+
+
+async def authenticate_with_scopes(headers: Any):
+    """(user_id, api_key_scopes or None for a JWT session); (None, None) if invalid."""
+    from app.core.permissions import normalize_scopes
+
+    scopes = None
     from datetime import datetime, timezone
 
     from app.models import APIKey, User
@@ -54,6 +63,7 @@ async def authenticate_headers(headers: Any) -> Optional[UUID]:
                 if record.expires_at is None or record.expires_at > now:
                     record.last_used_at = now
                     user_id = record.user_id
+                    scopes = normalize_scopes(record.scopes)
         elif token:
             try:
                 payload = decode_token(token)
@@ -65,7 +75,7 @@ async def authenticate_headers(headers: Any) -> Optional[UUID]:
             user = await db.get(User, user_id)
             if user is None or not user.is_active:
                 user_id = None
-    return user_id
+    return user_id, scopes
 
 
 async def _user_from_context(ctx: Any):
@@ -74,19 +84,19 @@ async def _user_from_context(ctx: Any):
     request = getattr(ctx, "request", None)
     if request is None:
         raise PermissionError("Missing HTTP request context")
-    user_id = await authenticate_headers(request.headers)
+    user_id, scopes = await authenticate_with_scopes(request.headers)
     if user_id is None:
         raise PermissionError("Authentication required")
-    return user_id
+    return user_id, scopes
 
 
 async def _list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
     from app.models import User
     from app.services.ai_assistant import allowed_specs
 
-    user_id = await _user_from_context(ctx)
+    user_id, scopes = await _user_from_context(ctx)
     async with db_manager.session() as db:
-        permissions = await load_permissions(db, await db.get(User, user_id))
+        permissions = await load_permissions(db, await db.get(User, user_id), scopes=scopes)
     tools = []
     for spec in allowed_specs(permissions):
         description = spec.description
@@ -111,10 +121,13 @@ async def _call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.Cal
     from app.models import User
     from app.services.ai_assistant import execute_tool
 
-    user_id = await _user_from_context(ctx)
+    user_id, scopes = await _user_from_context(ctx)
     async with db_manager.session() as db:
         user = await db.get(User, user_id)
-        result = await execute_tool(db, user, params.name, dict(params.arguments or {}), source="mcp")
+        permissions = await load_permissions(db, user, scopes=scopes)
+        result = await execute_tool(
+            db, user, params.name, dict(params.arguments or {}), permissions=permissions, source="mcp"
+        )
     payload = json.loads(json.dumps(result, default=str))
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=json.dumps(payload, indent=2))],

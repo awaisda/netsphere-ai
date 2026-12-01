@@ -117,10 +117,10 @@ async def test_mfa_login_requires_second_factor(client):
 
 
 async def test_api_key_auth_and_expiry(client, admin):
-    key = (await client.post("/users/me/api-keys", json={"name": "ci"}, headers=admin)).json()
+    key = (await client.post("/users/me/api-keys", json={"name": "ci", "scopes": ["*:read"]}, headers=admin)).json()
     assert (await client.get("/auth/me", headers={"X-API-Key": key["key"]})).status_code == 200
     expired = (await client.post(
-        "/users/me/api-keys", json={"name": "old", "expires_at": "2020-01-01T00:00:00Z"}, headers=admin
+        "/users/me/api-keys", json={"name": "old", "scopes": ["*:read"], "expires_at": "2020-01-01T00:00:00Z"}, headers=admin
     )).json()
     assert (await client.get("/auth/me", headers={"X-API-Key": expired["key"]})).status_code == 401
 

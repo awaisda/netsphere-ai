@@ -136,7 +136,9 @@ async def test_llm_tool_loop_queues_actions_and_reports(client, admin, monkeypat
 
 async def test_mcp_endpoint_lists_and_calls_tools(client):
     from app.main import app
-    from app.mcp_server import session_manager
+    from tests.integration.helpers import fresh_mcp_session_manager
+
+    session_manager = fresh_mcp_session_manager()
 
     tokens = await login(client, **ADMIN)
     headers = {
