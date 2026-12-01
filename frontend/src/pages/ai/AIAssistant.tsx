@@ -25,8 +25,8 @@ function renderInline(text: string) {
 }
 
 export default function AIAssistant() {
-  const [activeConversation, setActiveConversation] = useState<string | null>(null);
-  const [conversations, setConversations] = useState<any[]>([]);
+  const [selectedConversation, setActiveConversation] = useState<string | null>(null);
+  const [createdConversations, setConversations] = useState<any[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -40,6 +40,10 @@ export default function AIAssistant() {
     queryKey: ['ai', 'conversations'],
     queryFn: () => api.getConversations(),
   });
+  // Derived, not copied into state: the server list plus chats created here that the list has not caught up with yet.
+  const serverConversations: any[] = convos?.items ?? [];
+  const conversations = [...createdConversations.filter((c) => !serverConversations.some((s) => s.id === c.id)), ...serverConversations];
+  const activeConversation: string | null = selectedConversation ?? serverConversations[0]?.id ?? null;
 
   const sendMessageMutation = useMutation({
     mutationFn: async (content: string) => {
@@ -66,15 +70,6 @@ export default function AIAssistant() {
     },
   });
 
-  useEffect(() => {
-    if (convos?.items) {
-      setConversations(convos.items);
-      if (!activeConversation && convos.items.length > 0) {
-        setActiveConversation(convos.items[0].id);
-      }
-    }
-  }, [convos]);
-
   const loadMessages = useCallback((conversationId: string) => {
     api.getConversation(conversationId).then(conv => {
       setMessages(conv.messages?.map((m: any) => ({
@@ -94,7 +89,6 @@ export default function AIAssistant() {
       return;
     }
     if (activeConversation) loadMessages(activeConversation);
-    else setMessages([]);
   }, [activeConversation, loadMessages]);
 
   // Changes the assistant proposed (here or through MCP) wait for a human decision.

@@ -5,8 +5,6 @@ from app.services.discovery import DiscoveryError, guess_identity, hosts_of
 from app.services.snmp_collector import SYS_DESCR, SYS_NAME, SnmpError
 from tests.integration.test_api_flows import admin, bearer, client, login  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 class Lab:
     """A /29 with three devices: a MikroTik router, a Cisco switch and a Linux box."""

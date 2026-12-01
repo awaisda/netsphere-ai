@@ -38,15 +38,15 @@ import type {
   ConnectionResponse,
   PathResponse,
 } from '../../types/api';
+import { TopologyCanvas } from '../../components/topology/TopologyCanvas';
 import {
-  TopologyCanvas,
   useCreateNode,
   useUpdateNode,
   useDeleteNode,
   useCreateConnection,
   useDeleteConnection,
   useComputePath,
-} from '../../components/topology/TopologyCanvas';
+} from '../../hooks/useTopology';
 
 const nodeTypes: NodeType[] = [
   'router',
@@ -140,9 +140,10 @@ export default function Topology() {
   const currentPage = Math.min(page, totalPages);
   const pagedNodes = filteredNodes.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
+  const topologyNodes = topology?.nodes;
   const nodeName = useCallback(
-    (id: string) => topology?.nodes.find((node) => node.id === id)?.name ?? id.slice(0, 8),
-    [topology?.nodes]
+    (id: string) => topologyNodes?.find((node) => node.id === id)?.name ?? id.slice(0, 8),
+    [topologyNodes]
   );
 
   const handleNodeClick = useCallback(async (node: NodeResponse) => {

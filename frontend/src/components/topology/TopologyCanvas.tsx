@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -42,21 +42,13 @@ import {
   Move,
 } from 'lucide-react';
 import { clsx } from 'clsx';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Tooltip } from '../ui';
-import { toast } from '../../stores/toast';
-import { api } from '../../api/client';
 import type {
   NodeResponse,
   ConnectionResponse,
   NodeType,
   NodeStatus,
   ConnectionType,
-  TopologyFilters,
-  NodeCreate,
-  NodeUpdate,
-  ConnectionCreate,
-  PathResponse,
 } from '../../types/api';
 
 /* -------------------------------------------------------------------------- */
@@ -286,7 +278,7 @@ const Flow = ({
   const [nodes, setNodes, onNodesChange] = useNodesState<TopologyRFNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<TopologyRFEdge>([]);
   const { fitView, zoomIn, zoomOut, setViewport } = useReactFlow<TopologyRFNode, TopologyRFEdge>();
-  const [hasFitted, setHasFitted] = useState(false);
+  const hasFitted = useRef(false); // a ref: fitting once is not render state, and setting state in an effect re-renders for nothing
 
   const layout = useMemo(() => computeLayout(domainNodes), [domainNodes]);
 
@@ -326,13 +318,13 @@ const Flow = ({
   }, [domainEdges, selectedEdgeId, setEdges]);
 
   useEffect(() => {
-    if (hasFitted || domainNodes.length === 0) return;
-    setHasFitted(true);
+    if (hasFitted.current || domainNodes.length === 0) return;
+    hasFitted.current = true;
     const timeout = setTimeout(() => {
       void fitView({ padding: 0.2, duration: 400 });
     }, 100);
     return () => clearTimeout(timeout);
-  }, [domainNodes.length, hasFitted, fitView]);
+  }, [domainNodes.length, fitView]);
 
   const handleConnect: OnConnect = useCallback(
     (connection) => {
@@ -467,87 +459,3 @@ export const TopologyCanvas = ({ className, ...props }: TopologyCanvasProps) => 
     </ReactFlowProvider>
   </div>
 );
-
-/* -------------------------------------------------------------------------- */
-/*                               Data hooks                                   */
-/* -------------------------------------------------------------------------- */
-
-export const useTopologyData = (filters?: TopologyFilters) =>
-  useQuery({
-    queryKey: ['topology', filters],
-    queryFn: () => api.getTopology(filters),
-  });
-
-const notifyError = (title: string) => (error: unknown) => {
-  const detail =
-    (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail ??
-    (error instanceof Error ? error.message : 'Unknown error');
-  toast.error(title, detail);
-};
-
-export const useCreateNode = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (data: NodeCreate) => api.createNode(data),
-    onSuccess: (node) => {
-      toast.success('Node created', node.name);
-      void queryClient.invalidateQueries({ queryKey: ['topology'] });
-    },
-    onError: notifyError('Failed to create node'),
-  });
-};
-
-export const useUpdateNode = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: NodeUpdate }) => api.updateNode(id, data),
-    onSuccess: (node) => {
-      toast.success('Node updated', node.name);
-      void queryClient.invalidateQueries({ queryKey: ['topology'] });
-    },
-    onError: notifyError('Failed to update node'),
-  });
-};
-
-export const useDeleteNode = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.deleteNode(id),
-    onSuccess: () => {
-      toast.success('Node deleted');
-      void queryClient.invalidateQueries({ queryKey: ['topology'] });
-    },
-    onError: notifyError('Failed to delete node'),
-  });
-};
-
-export const useCreateConnection = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (data: ConnectionCreate) => api.createConnection(data),
-    onSuccess: () => {
-      toast.success('Connection created');
-      void queryClient.invalidateQueries({ queryKey: ['topology'] });
-    },
-    onError: notifyError('Failed to create connection'),
-  });
-};
-
-export const useDeleteConnection = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => api.deleteConnection(id),
-    onSuccess: () => {
-      toast.success('Connection deleted');
-      void queryClient.invalidateQueries({ queryKey: ['topology'] });
-    },
-    onError: notifyError('Failed to delete connection'),
-  });
-};
-
-export const useComputePath = () => {
-  return useMutation<PathResponse, unknown, { source: string; target: string; algorithm?: 'dijkstra' | 'bfs' | 'astar' }>({
-    mutationFn: ({ source, target, algorithm }) => api.computePath(source, target, algorithm),
-    onError: notifyError('Path computation failed'),
-  });
-};

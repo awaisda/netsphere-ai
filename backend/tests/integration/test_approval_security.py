@@ -11,8 +11,6 @@ from sqlalchemy import select
 from tests.integration.helpers import create_mfa_approver
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _queue_action(client, admin_headers, node_name: str, source: str = "mcp"):
     """Queue a set_node_status proposal on behalf of the seeded admin (the proposer)."""

@@ -8,8 +8,6 @@ from sqlalchemy import select
 from app.services.anomaly import ewma_zscore
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 def _steady(n=60, base=30.0, jitter=1.0, seed=1):
     rng = random.Random(seed)

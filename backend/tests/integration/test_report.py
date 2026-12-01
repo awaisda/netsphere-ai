@@ -6,8 +6,6 @@ from sqlalchemy import select
 
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _device(client, headers, name, up_values, cpu):
     """Create a node with hourly rollups: up_values = list of 0/1 averages, cpu = constant."""

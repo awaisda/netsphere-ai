@@ -5,8 +5,6 @@ from sqlalchemy import text
 from app.services.config_backup import BackupError, driver_for, normalise
 from tests.integration.test_api_flows import admin, bearer, client, login  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 SECRET = "SuperSecretWifiKey123"
 ROUTEROS_V1 = f"""# 2026-01-01 10:00:00 by RouterOS 7.14
 # software id = ABCD-1234

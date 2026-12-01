@@ -5,8 +5,6 @@ from sqlalchemy.exc import DBAPIError
 
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _rows(**filters):
     from app.core.database import db_manager

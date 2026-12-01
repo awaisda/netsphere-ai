@@ -6,8 +6,6 @@ import pytest
 from app.services.correlation import correlate
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 T0 = datetime(2030, 1, 1, tzinfo=timezone.utc)
 
 

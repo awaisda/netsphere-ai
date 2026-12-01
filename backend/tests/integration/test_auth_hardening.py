@@ -6,8 +6,6 @@ import pytest
 
 from tests.integration.test_api_flows import admin, bearer, client, login  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _user(client, admin, prefix):
     name = f"{prefix}{uuid.uuid4().hex[:6]}"

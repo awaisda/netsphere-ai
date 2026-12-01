@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 from uuid import UUID
 
@@ -112,7 +112,7 @@ async def update_security_alert(
     for field, value in payload.items():
         setattr(alert, field, value)
     if payload.get("status") in {"resolved", "false_positive"}:
-        alert.resolved_at = datetime.utcnow()
+        alert.resolved_at = datetime.now(timezone.utc)
         alert.resolved_by = current_user.id
     await db.flush()
     await db.refresh(alert)

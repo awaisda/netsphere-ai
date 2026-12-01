@@ -6,8 +6,6 @@ from app.services.snmp_collector import SnmpError, counter_rate, poll_device
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import COMMUNITY, _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 IF = "1.3.6.1.2.1.2.2.1"
 HC = "1.3.6.1.2.1.31.1.1.1"
 

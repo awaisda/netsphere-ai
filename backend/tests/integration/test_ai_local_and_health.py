@@ -4,8 +4,6 @@ import pytest
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import COMMUNITY, FakeAgent, _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _ask(client, admin, question):
     conversation = (await client.post("/ai/conversations", json={"title": "t"}, headers=admin)).json()

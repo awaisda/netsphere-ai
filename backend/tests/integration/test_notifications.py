@@ -10,8 +10,6 @@ from app.services.alerting import UnsafeUrl, assert_safe_url
 from tests.integration.test_api_flows import admin, bearer, client, login  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import COMMUNITY, FakeAgent, _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 REAL_CLIENT = httpx.AsyncClient  # the monkeypatch below replaces httpx.AsyncClient
 SLACK_URL = "https://93.184.216.34/services/T000/B000/SECRETTOKEN"
 HOOK_URL = "https://93.184.216.35/hooks/abc"

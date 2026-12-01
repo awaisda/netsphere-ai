@@ -10,8 +10,6 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from tests.integration.test_api_flows import admin, bearer, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 ISSUER = "https://idp.test/realms/msp"
 CLIENT_ID = "netsphere"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)

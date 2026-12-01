@@ -10,8 +10,6 @@ from app.services.logrules import like_pattern, matches, validate_pattern
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 def test_pattern_rules():
     assert matches("bgp*down", "BGP neighbor 10.0.0.2 went Down") and not matches("bgp*down", "ospf neighbor up")

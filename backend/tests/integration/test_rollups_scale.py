@@ -7,8 +7,6 @@ from sqlalchemy import select, text
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import COMMUNITY, FakeAgent, _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _seed_samples(client, admin, name, ip, samples):
     """samples: list of (hours_ago, value). Returns node id."""

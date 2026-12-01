@@ -4,8 +4,6 @@ from httpx import ASGITransport, AsyncClient
 
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def test_unhandled_error_returns_json_500_without_internals(client, admin):
     from app.main import app

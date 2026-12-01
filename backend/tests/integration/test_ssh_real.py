@@ -6,8 +6,6 @@ from app.services.config_backup import AsyncSshClient, BackupError, backup_node,
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_config_backup import ROUTEROS_V1, SECRET
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 class Router(asyncssh.SSHServer):
     def password_auth_supported(self):

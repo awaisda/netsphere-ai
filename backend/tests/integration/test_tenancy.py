@@ -8,8 +8,6 @@ from tests.integration.test_api_flows import admin, bearer, client, login  # noq
 from tests.integration.test_config_backup import ROUTEROS_V1, FakeSsh
 from tests.integration.test_snmp_polling import COMMUNITY, FakeAgent
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 PASSWORD = "Tenant-Pass-12345!"
 
 

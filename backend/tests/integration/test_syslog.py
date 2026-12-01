@@ -8,8 +8,6 @@ from app.services.syslog import MAX_MESSAGE, parse_syslog
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 def test_parses_rfc3164_and_rfc5424_and_rejects_garbage():
     old = parse_syslog(b"<34>Oct 11 22:14:15 core-r1 sshd[123]: Failed password for root from 10.0.0.9")

@@ -8,8 +8,6 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 ADMIN = {"username": "admin", "password": "Admin-Test-Pass-123!"}
 
 

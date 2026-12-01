@@ -8,8 +8,6 @@ from httpx import ASGITransport, AsyncClient
 from tests.integration.test_api_flows import ADMIN, bearer, login  # noqa: F401  (fixtures below)
 from tests.integration.test_api_flows import admin, client  # noqa: F401  re-export session fixtures
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _viewer(client):
     await client.post("/auth/register", json={"email": "aiviewer@example.com", "username": "aiviewer", "password": "Viewer-Pass-123!"})

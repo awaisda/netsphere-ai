@@ -6,8 +6,6 @@ from tests.integration.test_api_flows import client  # noqa: F401
 import pytest
 from sqlalchemy import select
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 
 async def _job(db, name, **kw):

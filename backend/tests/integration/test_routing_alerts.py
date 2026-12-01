@@ -7,8 +7,6 @@ from tests.integration.test_api_flows import admin, client  # noqa: F401  (sessi
 from tests.integration.test_snmp_polling import COMMUNITY, FakeAgent, _node
 from tests.integration.test_vendor_profiles import Agent
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 BGP = "1.3.6.1.2.1.15.3.1.2"
 OSPF = "1.3.6.1.2.1.14.10.1.6"
 

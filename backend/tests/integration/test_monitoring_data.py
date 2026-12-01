@@ -6,8 +6,6 @@ import pytest
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 from tests.integration.test_snmp_polling import COMMUNITY, FakeAgent, _node
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 class Stressed(FakeAgent):
     async def walk(self, host, config, oid):

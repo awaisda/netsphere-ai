@@ -8,8 +8,6 @@ from sqlalchemy import select
 
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _key(client, headers, scopes, name=None):
     response = await client.post(

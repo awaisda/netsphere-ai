@@ -5,8 +5,6 @@ from sqlalchemy import select
 from tests.integration.helpers import create_mfa_approver
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 
 async def _propose(client, headers, username, node, source):
     from app.core.database import db_manager

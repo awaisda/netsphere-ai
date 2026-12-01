@@ -5,8 +5,6 @@ from sqlalchemy import select, text
 from app.services.snmp_collector import SnmpError, counter_rate_bps
 from tests.integration.test_api_flows import admin, client  # noqa: F401  (session fixtures)
 
-pytestmark = pytest.mark.asyncio(loop_scope="session")
-
 COMMUNITY = "s3cr3t-community-xyz"
 
 
