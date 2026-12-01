@@ -17,7 +17,24 @@ from uuid import UUID
 
 from fastapi import WebSocket
 
+from app.core.permissions import has_permission
+
 logger = logging.getLogger(__name__)
+
+# Event prefix -> the resource a client needs `read` on to receive it.
+EVENT_RESOURCES = {
+    "alert": "monitoring", "security": "security", "diagnostic": "diagnostics",
+    "automation": "automation", "simulation": "simulation", "cloud": "cloud",
+    "ai": "ai", "node": "topology", "topology": "topology",
+}
+
+
+def can_receive(permissions: Dict[str, Any], event: str) -> bool:
+    """Fail closed: an event with an unknown prefix goes to full-access (superuser) clients only."""
+    resource = EVENT_RESOURCES.get(event.split(".", 1)[0])
+    if resource is None:
+        return "*" in permissions.get("*", [])
+    return has_permission(permissions, resource, "read")
 
 
 class ConnectionManager:
@@ -30,15 +47,17 @@ class ConnectionManager:
         return len(self._connections)
 
     async def connect(
-        self, websocket: WebSocket, user_id: Optional[UUID] = None
+        self, websocket: WebSocket, user_id: Optional[UUID] = None, permissions: Optional[Dict[str, Any]] = None
     ) -> None:
         await websocket.accept()
-        await self.register(websocket, user_id)
+        await self.register(websocket, user_id, permissions)
 
-    async def register(self, websocket: WebSocket, user_id: Optional[UUID] = None) -> None:
+    async def register(
+        self, websocket: WebSocket, user_id: Optional[UUID] = None, permissions: Optional[Dict[str, Any]] = None
+    ) -> None:
         """Track an already-accepted socket (used after message-based auth)."""
         async with self._lock:
-            self._connections[websocket] = {"user_id": user_id, "connected_at": datetime.now(timezone.utc)}
+            self._connections[websocket] = {"user_id": user_id, "permissions": permissions or {}, "connected_at": datetime.now(timezone.utc)}
         logger.info("WebSocket connected (user=%s, total=%d)", user_id, self.connection_count)
 
     async def disconnect(self, websocket: WebSocket) -> None:
@@ -63,7 +82,9 @@ class ConnectionManager:
         }
         encoded = json.dumps(message, default=str)
         dead: list[WebSocket] = []
-        for websocket in list(self._connections):
+        for websocket, info in list(self._connections.items()):
+            if not can_receive(info["permissions"], event):
+                continue
             try:
                 await websocket.send_text(encoded)
             except Exception:

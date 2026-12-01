@@ -17,6 +17,7 @@ from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect, status
 
 from app.core.config import settings
 from app.core.database import db_manager
+from app.core.permissions import load_permissions
 from app.core.security import decode_token
 from app.core.websocket import manager
 from app.models import User
@@ -24,7 +25,8 @@ from app.models import User
 router = APIRouter(tags=["Realtime"])
 
 
-async def _authenticate(token: str | None) -> UUID | None:
+async def _authenticate(token: str | None):
+    """Return (user_id, permissions) for a valid access token, else None."""
     if not token:
         return None
     try:
@@ -38,33 +40,35 @@ async def _authenticate(token: str | None) -> UUID | None:
         user = await db.get(User, user_id)
         if user is None or not user.is_active:
             return None
-    return user_id
+        return user_id, await load_permissions(db, user)
 
 
 @router.websocket("/ws")
 async def realtime_events(websocket: WebSocket, token: str | None = Query(default=None)):
     if token:
         # Legacy: token in the query string (ends up in access logs; prefer the message).
-        user_id = await _authenticate(token)
-        if user_id is None:
+        auth = await _authenticate(token)
+        if auth is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
-        await manager.connect(websocket, user_id)
+        user_id, permissions = auth
+        await manager.connect(websocket, user_id, permissions)
     else:
         # Preferred: accept, then require {"type": "auth", "token": "..."} within 10s.
         await websocket.accept()
-        user_id = None
+        auth = None
         try:
             raw = await asyncio.wait_for(websocket.receive_text(), timeout=10)
             message = json.loads(raw)
             if isinstance(message, dict) and message.get("type") == "auth":
-                user_id = await _authenticate(message.get("token"))
+                auth = await _authenticate(message.get("token"))
         except (asyncio.TimeoutError, ValueError, WebSocketDisconnect):
-            user_id = None
-        if user_id is None:
+            auth = None
+        if auth is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
-        await manager.register(websocket, user_id)
+        user_id, permissions = auth
+        await manager.register(websocket, user_id, permissions)
 
     await manager.send_personal(websocket, {"type": "connected", "data": {"user_id": str(user_id)}})
     try:
