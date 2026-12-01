@@ -1272,6 +1272,26 @@ class NetworkImpairment(Base):
     )
 
 
+class SyslogEvent(Base):
+    __tablename__ = "syslog_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    source_ip: Mapped[str] = mapped_column(INET, nullable=False)
+    node_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("network_nodes.id", ondelete="SET NULL"), nullable=True)
+    facility: Mapped[int] = mapped_column(Integer, nullable=False)
+    severity: Mapped[int] = mapped_column(Integer, nullable=False)  # 0 emergency .. 7 debug
+    hostname: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    app_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+
+    __table_args__ = (
+        Index("ix_syslog_events_received", "received_at"),
+        Index("ix_syslog_events_node_time", "node_id", "received_at"),
+        Index("ix_syslog_events_source", "source_ip"),
+    )
+
+
 # Foreign keys that are filtered/joined on but had no index (P0-11).
 # Kept as a list so the migration and a regression test can reference the same set.
 UNINDEXED_FOREIGN_KEYS = [

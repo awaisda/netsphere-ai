@@ -51,6 +51,13 @@ async def lifespan(app: FastAPI):
         await seed_all(db)
     logger.info("Default data initialized")
 
+    syslog_server = None
+    if settings.SYSLOG_ENABLED:
+        from app.services.syslog import SyslogServer
+
+        syslog_server = SyslogServer(settings.SYSLOG_HOST, settings.SYSLOG_PORT)
+        logger.info("Syslog receiver listening on UDP %s", await syslog_server.start())
+
     if settings.MCP_ENABLED:
         from app.mcp_server import session_manager
 
@@ -62,6 +69,8 @@ async def lifespan(app: FastAPI):
     
     # Shutdown
     logger.info("Shutting down...")
+    if syslog_server:
+        await syslog_server.stop()
     await redis_client.aclose()
     await close_db()
     logger.info("Database connections closed")

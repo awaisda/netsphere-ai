@@ -85,6 +85,46 @@ async def get_node_health(
     return await node_health(db, node)
 
 
+@router.get("/syslog")
+async def list_syslog(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    node_id: Optional[UUID] = Query(None),
+    max_severity: Optional[int] = Query(None, ge=0, le=7, description="0=emergency .. 7=debug; 3 = errors and worse"),
+    q: Optional[str] = Query(None, max_length=100),
+    start: Optional[datetime] = Query(None),
+    end: Optional[datetime] = Query(None),
+    current_user=Depends(require_permission("monitoring", "read")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Search received syslog messages (device-supplied text: display it as plain text)."""
+    from app.models import SyslogEvent
+
+    query = select(SyslogEvent).order_by(SyslogEvent.received_at.desc(), SyslogEvent.id.desc())
+    if node_id:
+        query = query.where(SyslogEvent.node_id == node_id)
+    if max_severity is not None:
+        query = query.where(SyslogEvent.severity <= max_severity)
+    if q:
+        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        query = query.where(SyslogEvent.message.ilike(f"%{escaped}%", escape="\\"))
+    if start:
+        query = query.where(SyslogEvent.received_at >= start)
+    if end:
+        query = query.where(SyslogEvent.received_at <= end)
+    total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = (await db.execute(query.offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    return {
+        "items": [
+            {"id": r.id, "received_at": r.received_at, "source_ip": str(r.source_ip), "node_id": r.node_id,
+             "facility": r.facility, "severity": r.severity, "hostname": r.hostname, "app_name": r.app_name,
+             "message": r.message}
+            for r in rows
+        ],
+        "total": total, "page": page, "page_size": page_size,
+    }
+
+
 @router.get("/alerts", response_model=PaginatedResponse[AlertResponse])
 async def list_alerts(
     page: int = Query(1, ge=1),

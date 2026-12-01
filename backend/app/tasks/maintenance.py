@@ -9,7 +9,7 @@ from sqlalchemy import select, delete, func
 from app.core.database import db_manager
 from app.tasks.runner import run_async
 from app.models import (
-    Session as SessionModel, AuditLog, DeviceMetric, SecurityEvent,
+    Session as SessionModel, AuditLog, SyslogEvent, DeviceMetric, SecurityEvent,
     NodeStatusHistory, DiagnosticRun, AutomationRun, ApprovalRequest
 )
 
@@ -97,6 +97,10 @@ async def _cleanup_old_data_async():
             delete(AuditLog).where(AuditLog.created_at < audit_cutoff)
         )
         
+        from app.config_retention import syslog_cutoff
+
+        await db.execute(delete(SyslogEvent).where(SyslogEvent.received_at < syslog_cutoff(now)))
+
         # Clean up old security events (keep 90 days)
         security_cutoff = now - timedelta(days=90)
         await db.execute(
