@@ -484,6 +484,49 @@ class ApiClient {
     return response.data.enabled;
   }
 
+  async getChannels(): Promise<{
+    channels: Array<{ id: string; name: string; kind: string; host: string; min_severity: string; is_enabled: boolean }>;
+  }> {
+    const response = await this.client.get('/monitoring/channels');
+    return response.data;
+  }
+
+  async createChannel(data: { name: string; kind: 'slack' | 'webhook'; url: string; min_severity: string }): Promise<void> {
+    await this.client.post('/monitoring/channels', data);
+  }
+
+  async testChannel(id: string): Promise<{ ok: boolean; error: string | null }> {
+    const response = await this.client.post(`/monitoring/channels/${id}/test`);
+    return response.data;
+  }
+
+  async deleteChannel(id: string): Promise<void> {
+    await this.client.delete(`/monitoring/channels/${id}`);
+  }
+
+  async getMaintenance(): Promise<{
+    windows: Array<{ id: string; name: string; node_id: string | null; starts_at: string; ends_at: string }>;
+  }> {
+    const response = await this.client.get('/monitoring/maintenance');
+    return response.data;
+  }
+
+  async createMaintenance(data: { name: string; starts_at: string; ends_at: string; node_id?: string }): Promise<void> {
+    await this.client.post('/monitoring/maintenance', data);
+  }
+
+  async deleteMaintenance(id: string): Promise<void> {
+    await this.client.delete(`/monitoring/maintenance/${id}`);
+  }
+
+  async getReportHtml(days: number): Promise<string> {
+    const response = await this.client.get<string>('/monitoring/report', {
+      params: { days, format: 'html' },
+      responseType: 'text',
+    });
+    return response.data;
+  }
+
   async deleteNode(nodeId: UUID): Promise<void> {
     await this.client.delete(`/topology/nodes/${nodeId}`);
   }

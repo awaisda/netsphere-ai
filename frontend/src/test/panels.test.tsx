@@ -9,6 +9,8 @@ vi.mock('../api/client', () => ({
     getNodeConfigs: vi.fn(),
     getIncidents: vi.fn(),
     getSyslog: vi.fn(),
+    getChannels: vi.fn(),
+    getMaintenance: vi.fn(),
   },
 }));
 vi.mock('../stores/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -18,6 +20,7 @@ import { SnmpPanel } from '../pages/topology/SnmpPanel';
 import { ConfigPanel } from '../pages/topology/ConfigPanel';
 import { IncidentsPanel } from '../pages/monitoring/IncidentsPanel';
 import { SyslogPanel } from '../pages/monitoring/SyslogPanel';
+import { AlertingPanel } from '../pages/monitoring/AlertingPanel';
 
 const mocked = vi.mocked(api);
 
@@ -95,5 +98,19 @@ describe('monitoring panels', () => {
     expect(container.querySelector('img')).toBeNull();
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(screen.getByText('Error')).toBeInTheDocument(); // severity 3
+  });
+});
+
+describe('alerting panel', () => {
+  it('shows destination hosts only, and the add button needs a name and URL', async () => {
+    vi.mocked(api.getChannels).mockResolvedValue({
+      channels: [{ id: '1', name: 'ops-slack', kind: 'slack', host: 'hooks.slack.com', min_severity: 'warning', is_enabled: true }],
+    });
+    vi.mocked(api.getMaintenance).mockResolvedValue({ windows: [] });
+    const { container } = renderWithClient(<AlertingPanel />);
+    expect(await screen.findByText('hooks.slack.com')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/https?:\/\//); // the secret URL is never rendered
+    expect(screen.getByRole('button', { name: /add channel/i })).toBeDisabled();
+    expect(screen.getByText(/No maintenance windows/i)).toBeInTheDocument();
   });
 });

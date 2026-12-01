@@ -3,6 +3,8 @@ import { Bell, Activity, HeartPulse, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { SyslogPanel } from './SyslogPanel';
 import { IncidentsPanel } from './IncidentsPanel';
+import { AlertingPanel } from './AlertingPanel';
+import { ReportPanel } from './ReportPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../api/client';
@@ -72,6 +74,8 @@ export default function Monitoring() {
           { id: 'metrics', label: 'Metrics', icon: <Activity className="w-4 h-4" /> },
           { id: 'health', label: 'Node Health', icon: <HeartPulse className="w-4 h-4" /> },
           { id: 'incidents', label: 'Incidents', icon: <Bell className="w-4 h-4" /> },
+          { id: 'alerting', label: 'Alerting', icon: <Bell className="w-4 h-4" /> },
+          { id: 'report', label: 'Report', icon: <Activity className="w-4 h-4" /> },
           { id: 'syslog', label: 'Syslog', icon: <Activity className="w-4 h-4" /> },
         ]}
         activeTab={activeTab}
@@ -151,6 +155,10 @@ export default function Monitoring() {
       {activeTab === 'health' && <HealthPanel nodes={nodes} />}
 
       {activeTab === 'incidents' && <IncidentsPanel />}
+
+      {activeTab === 'alerting' && <AlertingPanel />}
+
+      {activeTab === 'report' && <ReportPanel />}
 
       {activeTab === 'syslog' && <SyslogPanel />}
 

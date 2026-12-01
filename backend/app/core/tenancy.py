@@ -27,7 +27,7 @@ def _scope_to_tenant(state) -> None:
     if tenant is None or not state.is_select:
         return
     from app.models import (
-        Alert, ConfigSnapshot, DeviceMetric, NetworkConnection, NetworkNode, NodeStatusHistory, SyslogEvent,
+        Alert, ConfigSnapshot, DeviceMetric, MetricRollupHourly, NetworkConnection, NetworkNode, NodeStatusHistory, SyslogEvent,
     )
 
     own_nodes = select(NetworkNode.id).where(NetworkNode.tenant_id == tenant).scalar_subquery()
@@ -39,6 +39,6 @@ def _scope_to_tenant(state) -> None:
             include_aliases=True,
         ),
     ]
-    for entity in (DeviceMetric, SyslogEvent, ConfigSnapshot, NodeStatusHistory, Alert):
+    for entity in (DeviceMetric, MetricRollupHourly, SyslogEvent, ConfigSnapshot, NodeStatusHistory, Alert):
         criteria.append(with_loader_criteria(entity, lambda cls: cls.node_id.in_(own_nodes), include_aliases=True))
     state.statement = state.statement.options(*criteria)

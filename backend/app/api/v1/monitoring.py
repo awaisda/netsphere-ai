@@ -253,6 +253,22 @@ async def delete_maintenance(window_id: UUID, current_user=Depends(require_permi
     await db.commit()
 
 
+@router.get("/report")
+async def service_report(
+    days: int = Query(7, ge=1, le=90),
+    format: str = Query("json", pattern="^(json|html)$"),
+    current_user=Depends(require_permission("monitoring", "read")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Availability, busiest devices, alert statistics and changes for the period (tenant users: their own devices)."""
+    from fastapi.responses import HTMLResponse
+
+    from app.services.report import build_report, render_html
+
+    report = await build_report(db, days)
+    return HTMLResponse(render_html(report)) if format == "html" else report
+
+
 @router.get("/incidents")
 async def list_incidents(
     window_minutes: int = Query(120, ge=5, le=1440),
