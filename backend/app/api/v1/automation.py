@@ -14,7 +14,7 @@ from app.models import (
     ApprovalStatusEnum, ApprovalTypeEnum, AutomationRunStatusEnum, AutomationTriggerTypeEnum,
 )
 from app.schemas import (
-    AutomationJobCreate, AutomationJobResponse, AutomationJobListResponse,
+    AutomationJobCreate, AutomationJobUpdate, AutomationJobResponse, AutomationJobListResponse,
     AutomationRunCreate, AutomationRunResponse, AutomationRunDetailResponse, AutomationRunListResponse,
     ApprovalRequestResponse,
 )
@@ -73,16 +73,16 @@ async def get_automation_job(
 @router.patch("/jobs/{job_id}", response_model=AutomationJobResponse)
 async def update_automation_job(
     job_id: UUID,
-    job_data: AutomationJobCreate,
+    job_data: AutomationJobUpdate,
     current_user = Depends(require_permission("automation", "write")),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update automation job."""
+    """Update automation job (only the fields sent change)."""
     job = await db.get(AutomationJob, job_id)
     if not job:
         raise NotFoundError("Automation Job", str(job_id))
     
-    for field, value in job_data.model_dump().items():
+    for field, value in job_data.model_dump(exclude_unset=True).items():
         setattr(job, field, value)
     
     await db.commit()

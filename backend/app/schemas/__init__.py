@@ -899,6 +899,18 @@ class AutomationJobCreate(BaseModel):
     dry_run_by_default: bool = True
 
 
+class AutomationJobUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    description: Optional[str] = None
+    job_type: Optional[Literal["diagnostic", "validation", "alert_generation", "connectivity_test", "report_generation"]] = None
+    schedule_cron: Optional[str] = None
+    parameters: Optional[Dict[str, Any]] = None
+    target_nodes: Optional[List[UUID]] = None
+    requires_approval: Optional[bool] = None
+    dry_run_by_default: Optional[bool] = None
+    is_enabled: Optional[bool] = None
+
+
 class AutomationJobResponse(BaseSchema):
     id: UUID
     name: str

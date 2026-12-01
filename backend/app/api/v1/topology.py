@@ -5,13 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_active_user, get_db, require_permission
-from app.core.exceptions import NotFoundError, ConflictError
+from app.core.exceptions import NotFoundError, ConflictError, ValidationError
 from app.models import DeviceMetric, NetworkNode, NetworkConnection, NodeStatusHistory
 from app.services.polling import discover_links, get_snmp_config, poll_node, set_snmp_config
 from app.schemas import (
     NodeCreate, NodeUpdate, NodeResponse, NodeDetailResponse,
     ConnectionCreate, ConnectionResponse, TopologyGraph, PathResponse,
-    NodeStatusResponse, TopologyFilters, PaginatedResponse,
+    NodeStatusResponse, TopologyFilters, PaginatedResponse, NodeType, NodeStatus,
     SnmpConfigIn, SnmpStatusResponse, PollResultResponse,
 )
 import logging
@@ -23,11 +23,15 @@ router = APIRouter(prefix="/topology", tags=["Topology"])
 
 @router.get("", response_model=TopologyGraph)
 async def get_topology(
-    filters: TopologyFilters = Depends(),
+    node_types: Optional[List[NodeType]] = Query(None),
+    status: Optional[List[NodeStatus]] = Query(None),
+    include_connections: bool = Query(True),
+    depth: int = Query(3, ge=1, le=10),
     current_user = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get network topology graph."""
+    """Get network topology graph. List filters use repeated params (?node_types=router&node_types=switch)."""
+    filters = TopologyFilters(node_types=node_types, status=status, include_connections=include_connections, depth=depth)
     query = select(NetworkNode).options(selectinload(NetworkNode.source_connections).selectinload(NetworkConnection.target_node))
     
     if filters.node_types:
@@ -108,7 +112,12 @@ async def get_node(
     node = result.scalar_one_or_none()
     if not node:
         raise NotFoundError("Node", str(node_id))
-    return node
+    detail = NodeDetailResponse.model_validate(node)
+    detail.connections = [
+        ConnectionResponse.model_validate(connection)
+        for connection in [*node.source_connections, *node.target_connections]
+    ]
+    return detail
 
 
 async def _node_or_404(db: AsyncSession, node_id: UUID) -> NetworkNode:
@@ -232,6 +241,8 @@ async def create_connection(
     db: AsyncSession = Depends(get_db),
 ):
     """Create connection between nodes."""
+    if conn_data.source_node_id == conn_data.target_node_id:
+        raise ValidationError("A node cannot be connected to itself")
     # Verify nodes exist
     source = await db.get(NetworkNode, conn_data.source_node_id)
     target = await db.get(NetworkNode, conn_data.target_node_id)

@@ -1327,7 +1327,7 @@ async def _local_answer(
         elif name == "get_node_health":
             lines.append(f"- {result.get('node')}: score {result.get('health_score')}, status {result.get('status')}")
             for issue in result.get("issues", [])[:5]:
-                lines.append(f"  - {issue}")
+                lines.append(f"  - {issue.get('message', issue) if isinstance(issue, dict) else issue}")
         elif name == "list_cloud_resources":
             for resource in result.get("resources", [])[:15]:
                 lines.append(f"- {resource.get('provider')}: {resource.get('type')} {resource.get('name')}")
