@@ -64,16 +64,37 @@ def get_ssh_config(node: NetworkNode) -> Optional[Dict[str, Any]]:
 
 
 class AsyncSshClient:
-    """Real transport. NOT VERIFIED against hardware. Host keys are NOT checked yet (see shortcut)."""
+    """Real transport (asyncssh), verified against an in-process SSH server in tests; NOT VERIFIED on real routers.
+
+    Host keys are pinned per node (trust on first use): the first backup stores the device's key inside the
+    encrypted SSH settings, every later connection must present exactly that key *before* any credential is sent.
+    """
 
     def __init__(self, timeout: float = 20.0):
         self.timeout = timeout
 
+    async def fetch_host_key(self, host: str, config: Dict[str, Any]) -> str:
+        import asyncssh
+
+        import asyncio
+
+        try:
+            key = await asyncio.wait_for(asyncssh.get_server_host_key(host, port=int(config.get("port", 22))), self.timeout)
+        except (OSError, asyncssh.Error, asyncio.TimeoutError) as exc:
+            raise BackupError(f"SSH failed: {type(exc).__name__}") from exc
+        if key is None:
+            raise BackupError("SSH failed: the device did not present a host key")
+        return key.export_public_key().decode().strip()
+
     async def run(self, host: str, config: Dict[str, Any], command: str) -> str:
         import asyncssh
 
-        # shortcut: known_hosts=None disables host-key verification (MITM risk); pin keys per node before production use.
-        options = {"username": config["username"], "known_hosts": None, "connect_timeout": self.timeout}
+        if not config.get("host_key"):
+            raise BackupError("No pinned host key; refusing to connect without verifying the device")
+        options = {
+            "username": config["username"], "port": int(config.get("port", 22)), "connect_timeout": self.timeout,
+            "known_hosts": ([asyncssh.import_public_key(config["host_key"])], [], []),
+        }
         if config.get("private_key"):
             options["client_keys"] = [asyncssh.import_private_key(config["private_key"])]
         else:
@@ -81,6 +102,9 @@ class AsyncSshClient:
         try:
             async with asyncssh.connect(host, **options) as connection:
                 result = await connection.run(command, check=False, timeout=self.timeout)
+        except asyncssh.HostKeyNotVerifiable as exc:
+            raise BackupError("The device's SSH host key does not match the pinned key (possible interception, "
+                              "or the device was replaced: unpin the host key if that is expected)") from exc
         except (OSError, asyncssh.Error, TimeoutError) as exc:
             raise BackupError(f"SSH failed: {type(exc).__name__}") from exc  # never include credentials
         if result.exit_status not in (0, None):
@@ -97,7 +121,13 @@ async def backup_node(db: AsyncSession, node: NetworkNode, client: Optional[SshC
     if driver is None:
         raise BackupError(f"No backup driver for vendor {node.vendor!r} (supported: MikroTik, Cisco)")
     command, patterns = driver
-    raw = await (client or AsyncSshClient()).run(str(node.management_ip), config, command)
+    client = client or AsyncSshClient()
+    if not config.get("host_key") and hasattr(client, "fetch_host_key"):
+        # Trust on first use: pin what the device presents now; any later change is refused.
+        config = {**config, "host_key": await client.fetch_host_key(str(node.management_ip), config)}
+        set_ssh_config(node, config)
+        logger.info("Pinned SSH host key for node %s", node.id)
+    raw = await client.run(str(node.management_ip), config, command)
     if len(raw.encode()) > MAX_CONFIG_BYTES:
         raise BackupError("Configuration is larger than the 2 MB limit")
     text = normalise(raw, patterns)

@@ -9,7 +9,7 @@ from app.core.exceptions import NotFoundError, ConflictError, ValidationError
 from app.models import ConfigSnapshot, DeviceMetric, NetworkNode, NetworkConnection, NodeStatusHistory
 from app.core.crypto import decrypt
 from app.core.websocket import broadcast_event
-from app.services.config_backup import BackupError, backup_node, set_ssh_config, unified_diff
+from app.services.config_backup import BackupError, backup_node, get_ssh_config, set_ssh_config, unified_diff
 from app.services.discovery import DiscoveryError, discover
 from app.services.snmp_collector import PySnmpClient
 from app.services.polling import discover_links, get_snmp_config, poll_node, set_snmp_config
@@ -203,9 +203,28 @@ async def set_node_ssh(
 ):
     """Store the SSH login used for config backup (encrypted; write-only)."""
     node = await _node_or_404(db, node_id)
-    set_ssh_config(node, config.model_dump(exclude_none=True))
+    new = config.model_dump(exclude_none=True)
+    old = get_ssh_config(node)
+    if old and old.get("host_key") and old.get("port", 22) == new.get("port", 22):
+        new["host_key"] = old["host_key"]  # changing the login must not silently drop the pinned key
+    set_ssh_config(node, new)
     await db.commit()
     return SnmpStatusResponse(configured=True, version="ssh")
+
+
+@router.delete("/nodes/{node_id}/ssh/host-key", status_code=status.HTTP_204_NO_CONTENT)
+async def unpin_ssh_host_key(
+    node_id: UUID,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Forget the pinned SSH host key (use after a device was legitimately replaced); the next backup pins the new one."""
+    node = await _node_or_404(db, node_id)
+    config = get_ssh_config(node)
+    if config and "host_key" in config:
+        config.pop("host_key")
+        set_ssh_config(node, config)
+        await db.commit()
 
 
 @router.post("/nodes/{node_id}/backup")

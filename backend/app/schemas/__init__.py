@@ -325,6 +325,7 @@ class SshConfigIn(BaseModel):
     username: str = Field(min_length=1, max_length=100)
     password: Optional[str] = Field(default=None, min_length=1, max_length=200)
     private_key: Optional[str] = Field(default=None, min_length=20, max_length=20000)
+    port: int = Field(default=22, ge=1, le=65535)
 
     @model_validator(mode="after")
     def _one_secret(self):
