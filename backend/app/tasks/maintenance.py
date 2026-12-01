@@ -88,7 +88,10 @@ async def _cleanup_old_data_async():
             )
         )
         
-        # Clean up old audit logs (keep 1 year)
+        # Clean up old audit logs (keep 1 year); the append-only trigger allows it only when flagged.
+        from sqlalchemy import text
+
+        await db.execute(text("SET LOCAL app.audit_retention = 'on'"))
         audit_cutoff = now - timedelta(days=365)
         await db.execute(
             delete(AuditLog).where(AuditLog.created_at < audit_cutoff)

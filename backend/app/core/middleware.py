@@ -207,6 +207,9 @@ class CORSMiddleware(BaseHTTPMiddleware):
 
 
 def setup_middleware(app, redis_client=None) -> None:
+    from app.core.audit import AuditMiddleware
+
+    app.add_middleware(AuditMiddleware)  # innermost: sees request.state set by the auth deps
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(CORSMiddleware)
     app.add_middleware(RequestIDMiddleware)

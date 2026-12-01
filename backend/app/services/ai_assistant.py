@@ -890,6 +890,12 @@ async def execute_tool(
         )
         db.add(action)
         await db.flush()
+        from app.models import AuditLog
+
+        db.add(AuditLog(
+            user_id=user.id, action="ai.action_proposed", resource_type="ai_action", resource_id=action.id,
+            new_values={"tool": name, "arguments": normalized, "source": source}, status="pending",
+        ))
         from app.core.websocket import broadcast_event
 
         await broadcast_event("ai.action.pending", {"id": str(action.id), "summary": summary, "source": source})

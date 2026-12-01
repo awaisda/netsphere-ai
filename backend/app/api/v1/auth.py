@@ -101,6 +101,8 @@ async def _issue_session(
     db: AsyncSession, user: User, request: Optional[Request], amr: Optional[List[str]] = None
 ) -> TokenResponse:
     """Create a token pair and persist the refresh-token session."""
+    if request:
+        request.state.user_id = user.id
     user.last_login = datetime.now(timezone.utc)
     roles_result = await db.execute(
         select(Role.name).join(UserRole).where(UserRole.user_id == user.id)
@@ -142,6 +144,7 @@ async def login(
 
     if not user or not verify_password(form_data.password, user.password_hash):
         FAILED_LOGINS.inc()
+        request.state.audit_detail = {"username": form_data.username[:100]}
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",

@@ -20,7 +20,7 @@ async def list_audit_logs(
     resource_type: Optional[str] = Query(None),
     start: Optional[datetime] = Query(None),
     end: Optional[datetime] = Query(None),
-    current_user = Depends(get_current_active_user),
+    current_user = Depends(require_permission("audit", "read")),
     db: AsyncSession = Depends(get_db),
 ):
     """List audit logs."""

@@ -43,7 +43,8 @@ async def get_current_user_id(
                 raise UnauthorizedError("Invalid token type")
             request.state.credential_type = "session"
             request.state.token_payload = token_payload
-            return UUID(token_payload.sub)
+            request.state.user_id = UUID(token_payload.sub)
+            return request.state.user_id
         except ValueError as e:
             raise UnauthorizedError(str(e))
     
@@ -66,6 +67,7 @@ async def get_current_user_id(
             request.state.credential_type = "api_key"
             request.state.api_key_scopes = scopes
             current_api_key_scopes.set(scopes)
+            request.state.user_id = api_key_obj.user_id
             return api_key_obj.user_id
         raise UnauthorizedError("Invalid API key")
     
