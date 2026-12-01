@@ -395,6 +395,13 @@ class NetworkCreate(BaseModel):
     vrf_name: Optional[str] = Field(default=None, max_length=100)
 
 
+class NetworkUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    description: Optional[str] = None
+    vlan_id: Optional[int] = Field(default=None, ge=1, le=4094)
+    vrf_name: Optional[str] = Field(default=None, max_length=100)
+
+
 class NetworkResponse(BaseSchema):
     id: UUID
     name: str
@@ -672,6 +679,16 @@ class DetectionRuleCreate(BaseModel):
     query: str
     severity: Literal["low", "medium", "high", "critical"] = "medium"
     mitre_technique: Optional[str] = None
+
+
+class DetectionRuleUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
+    description: Optional[str] = None
+    rule_type: Optional[Literal["threshold", "pattern", "behavioral", "ml"]] = None
+    query: Optional[str] = None
+    severity: Optional[Literal["low", "medium", "high", "critical"]] = None
+    mitre_technique: Optional[str] = None
+    is_enabled: Optional[bool] = None
 
 
 class DetectionRuleResponse(BaseSchema):

@@ -8,7 +8,7 @@ from app.api.deps import get_current_active_user, get_db, require_permission
 from app.core.exceptions import NotFoundError, ConflictError, ValidationError
 from app.models import IPNetwork, Subnet, IPAddress, IPReservation
 from app.schemas import (
-    NetworkCreate, NetworkResponse, NetworkDetailResponse,
+    NetworkCreate, NetworkUpdate, NetworkResponse, NetworkDetailResponse,
     SubnetCreate, SubnetResponse, SubnetListResponse, SubnetUtilizationResponse,
     IPAllocateRequest, IPAddressResponse, IPAddressListResponse, IPAddressUpdate,
     CIDRCalculationRequest, CIDRCalculationResponse,
@@ -105,27 +105,16 @@ async def get_network(
 @router.patch("/networks/{network_id}", response_model=NetworkResponse)
 async def update_network(
     network_id: UUID,
-    name: Optional[str] = None,
-    description: Optional[str] = None,
-    vlan_id: Optional[int] = None,
-    vrf_name: Optional[str] = None,
+    data: NetworkUpdate,
     current_user = Depends(require_permission("ipam", "write")),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update network."""
+    """Update network (JSON body; only the fields sent change)."""
     network = await db.get(IPNetwork, network_id)
     if not network:
         raise NotFoundError("Network", str(network_id))
-    
-    if name is not None:
-        network.name = name
-    if description is not None:
-        network.description = description
-    if vlan_id is not None:
-        network.vlan_id = vlan_id
-    if vrf_name is not None:
-        network.vrf_name = vrf_name
-    
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(network, field, value)
     await db.commit()
     await db.refresh(network)
     return network

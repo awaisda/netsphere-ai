@@ -12,6 +12,7 @@ from app.core.websocket import broadcast_event
 from app.models import DetectionRule, SecurityAlert, SecurityEvent
 from app.schemas import (
     DetectionRuleCreate,
+    DetectionRuleUpdate,
     DetectionRuleListResponse,
     DetectionRuleResponse,
     PaginatedResponse,
@@ -157,7 +158,7 @@ async def create_detection_rule(
 @router.patch("/rules/{rule_id}", response_model=DetectionRuleResponse)
 async def update_detection_rule(
     rule_id: UUID,
-    rule_data: DetectionRuleCreate,
+    rule_data: DetectionRuleUpdate,
     current_user=Depends(require_permission("security", "write")),
     db: AsyncSession = Depends(get_db),
 ):
