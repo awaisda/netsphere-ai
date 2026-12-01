@@ -27,6 +27,16 @@ HR_STORAGE_TYPE = "1.3.6.1.2.1.25.2.3.1.2"
 HR_STORAGE_SIZE = "1.3.6.1.2.1.25.2.3.1.5"
 HR_STORAGE_USED = "1.3.6.1.2.1.25.2.3.1.6"
 HR_STORAGE_RAM = "1.3.6.1.2.1.25.2.1.2"
+IF_HIGH_SPEED = "1.3.6.1.2.1.31.1.1.1.15"  # Mbit/s
+IF_IN_ERRORS = "1.3.6.1.2.1.2.2.1.14"
+IF_OUT_ERRORS = "1.3.6.1.2.1.2.2.1.20"
+# Vendor profiles: used only when the generic HOST-RESOURCES answers are missing.
+CISCO_CPU_1MIN = "1.3.6.1.4.1.9.9.109.1.1.1.1.7"  # CISCO-PROCESS-MIB cpmCPUTotal1minRev
+CISCO_MEM_USED = "1.3.6.1.4.1.9.9.48.1.1.1.5"  # CISCO-MEMORY-POOL-MIB ciscoMemoryPoolUsed
+CISCO_MEM_FREE = "1.3.6.1.4.1.9.9.48.1.1.1.6"
+UCD_CPU_IDLE = "1.3.6.1.4.1.2021.11.11.0"  # net-snmp (Linux, many appliances): ssCpuIdle
+UCD_MEM_TOTAL = "1.3.6.1.4.1.2021.4.5.0"  # kB
+UCD_MEM_AVAIL = "1.3.6.1.4.1.2021.4.6.0"
 LLDP_REM_SYS_NAME = "1.0.8802.1.1.2.1.4.1.1.9"  # index: timeMark.localPort.remIndex
 LLDP_REM_PORT_ID = "1.0.8802.1.1.2.1.4.1.1.7"
 
@@ -71,7 +81,13 @@ async def poll_device(client: SnmpClient, host: str, config: Dict[str, Any]) -> 
         metrics.append(("uptime_seconds", float(uptime) / 100.0, {}))
     info = {"sys_name": str(system.get(SYS_NAME) or ""), "sys_descr": str(system.get(SYS_DESCR) or "")[:500]}
 
-    loads = [float(v) for v in (await _walk_or_empty(client, host, config, HR_PROCESSOR_LOAD)).values()]
+    loads = [v for v in (_number(x) for x in (await _walk_or_empty(client, host, config, HR_PROCESSOR_LOAD)).values()) if v is not None]
+    if not loads:  # Cisco IOS does not implement hrProcessorLoad
+        loads = [v for v in (_number(x) for x in (await _walk_or_empty(client, host, config, CISCO_CPU_1MIN)).values()) if v is not None]
+    if not loads:  # net-snmp based systems
+        idle = await _get_or_none(client, host, config, UCD_CPU_IDLE)
+        if idle is not None and 0 <= idle <= 100:
+            loads = [100.0 - idle]
     if loads:
         metrics.append(("cpu_usage_percent", sum(loads) / len(loads), {}))
 
@@ -85,6 +101,15 @@ async def poll_device(client: SnmpClient, host: str, config: Dict[str, Any]) -> 
             if size and in_use is not None:
                 metrics.append(("memory_usage_percent", 100.0 * float(in_use) / float(size), {}))
             break
+    if not any(m[0] == "memory_usage_percent" for m in metrics):
+        used_pools = [v for v in (_number(x) for x in (await _walk_or_empty(client, host, config, CISCO_MEM_USED)).values()) if v is not None]
+        free_pools = [v for v in (_number(x) for x in (await _walk_or_empty(client, host, config, CISCO_MEM_FREE)).values()) if v is not None]
+        if used_pools and free_pools and sum(used_pools) + sum(free_pools) > 0:
+            metrics.append(("memory_usage_percent", 100.0 * sum(used_pools) / (sum(used_pools) + sum(free_pools)), {}))
+        else:
+            total, avail = await _get_or_none(client, host, config, UCD_MEM_TOTAL), await _get_or_none(client, host, config, UCD_MEM_AVAIL)
+            if total and avail is not None and total > 0:
+                metrics.append(("memory_usage_percent", 100.0 * (total - avail) / total, {}))
 
     names = await _walk_or_empty(client, host, config, IF_DESCR)
     status = await _walk_or_empty(client, host, config, IF_OPER_STATUS)
@@ -92,27 +117,58 @@ async def poll_device(client: SnmpClient, host: str, config: Dict[str, Any]) -> 
     out_octets = await _walk_or_empty(client, host, config, IF_HC_OUT_OCTETS) or await _walk_or_empty(client, host, config, IF_OUT_OCTETS)
     hc = any(oid.startswith(IF_HC_IN_OCTETS) for oid in in_octets)
     in_base, out_base = (IF_HC_IN_OCTETS, IF_HC_OUT_OCTETS) if hc else (IF_IN_OCTETS, IF_OUT_OCTETS)
+    speeds = await _walk_or_empty(client, host, config, IF_HIGH_SPEED)
+    in_errors = await _walk_or_empty(client, host, config, IF_IN_ERRORS)
+    out_errors = await _walk_or_empty(client, host, config, IF_OUT_ERRORS)
+    suffix = "" if hc else "_32"  # a 32-bit counter wraps in minutes on fast links: the rate maths must know
     for oid, name in names.items():
         index = _suffix(oid, IF_DESCR)
         labels = {"interface": str(name)[:100]}
         state = status.get(f"{IF_OPER_STATUS}.{index}")
         if state is not None:
             metrics.append(("interface_oper_up", 1.0 if int(state) == 1 else 0.0, labels))
-        for metric, table, base in (("interface_in_octets", in_octets, in_base), ("interface_out_octets", out_octets, out_base)):
+        for metric, table, base in ((f"interface_in_octets{suffix}", in_octets, in_base), (f"interface_out_octets{suffix}", out_octets, out_base),
+                                    ("interface_in_errors", in_errors, IF_IN_ERRORS), ("interface_out_errors", out_errors, IF_OUT_ERRORS)):
             value = table.get(f"{base}.{index}")
             if value is not None:
                 metrics.append((metric, float(value), labels))
+        speed = _number(speeds.get(f"{IF_HIGH_SPEED}.{index}"))
+        if speed:
+            metrics.append(("interface_speed_mbps", speed, labels))
     return PollResult(reachable=True, system=info, metrics=metrics)
 
 
-def counter_rate_bps(previous: float, current: float, seconds: float, bits: int = 64) -> Optional[float]:
-    """Bits/second from two octet-counter samples, tolerating one counter wrap."""
+def counter_rate(previous: float, current: float, seconds: float, bits: int = 64) -> Optional[float]:
+    """Units/second from two counter samples. A 32-bit counter may wrap once; a 64-bit counter going
+    backwards means the device restarted, so no rate is reported rather than a wild number."""
     if seconds <= 0:
         return None
     delta = current - previous
-    if delta < 0:  # wrapped (or device reset: a wrap guess is only right if the gap is plausible)
+    if delta < 0:
+        if bits > 32:
+            return None
         delta += 2 ** bits
-    return delta * 8 / seconds
+    return delta / seconds
+
+
+def counter_rate_bps(previous: float, current: float, seconds: float, bits: int = 64) -> Optional[float]:
+    """Bits/second from two octet-counter samples."""
+    rate = counter_rate(previous, current, seconds, bits)
+    return None if rate is None else rate * 8
+
+
+def _number(value: Any) -> Optional[float]:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None  # e.g. "No Such Object" text from an agent that lacks the OID
+
+
+async def _get_or_none(client: SnmpClient, host: str, config: Dict[str, Any], oid: str) -> Optional[float]:
+    try:
+        return _number((await client.get(host, config, [oid])).get(oid))
+    except SnmpError:
+        return None
 
 
 async def discover_lldp_neighbors(client: SnmpClient, host: str, config: Dict[str, Any]) -> List[Dict[str, str]]:

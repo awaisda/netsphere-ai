@@ -16,7 +16,7 @@ from app.models import (
     NodeStatusEnum, NodeStatusHistory,
 )
 from app.services.snmp_collector import (
-    PollResult, PySnmpClient, SnmpClient, counter_rate_bps, discover_lldp_neighbors, poll_device,
+    PollResult, PySnmpClient, SnmpClient, counter_rate, discover_lldp_neighbors, poll_device,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,8 +29,16 @@ METRIC_INFO = {
     "interface_oper_up": ("Interface operational state", "bool", "gauge"),
     "interface_in_bps": ("Interface inbound rate", "bps", "gauge"),
     "interface_out_bps": ("Interface outbound rate", "bps", "gauge"),
+    "interface_in_util_percent": ("Interface inbound utilisation", "percent", "gauge"),
+    "interface_out_util_percent": ("Interface outbound utilisation", "percent", "gauge"),
+    "interface_errors_per_sec": ("Interface errors (in+out)", "per second", "gauge"),
 }
-OCTET_TO_RATE = {"interface_in_octets": "interface_in_bps", "interface_out_octets": "interface_out_bps"}
+# counter metric -> (stored rate metric, counter width in bits, multiplier)
+COUNTER_RATES = {
+    "interface_in_octets": ("interface_in_bps", 64, 8), "interface_out_octets": ("interface_out_bps", 64, 8),
+    "interface_in_octets_32": ("interface_in_bps", 32, 8), "interface_out_octets_32": ("interface_out_bps", 32, 8),
+    "interface_in_errors": ("interface_errors_per_sec", 32, 1), "interface_out_errors": ("interface_errors_per_sec", 32, 1),
+}
 
 
 def set_snmp_config(node: NetworkNode, config: Dict[str, Any]) -> None:
@@ -73,16 +81,29 @@ async def poll_node(db: AsyncSession, node: NetworkNode, client: Optional[SnmpCl
     previous: Dict[str, Any] = dict((node.metadata_ or {}).get("counters", {}))
     counters: Dict[str, Any] = {}
     rows = []
+    speeds: Dict[str, float] = {}
+    rates: Dict[tuple, float] = {}
     for name, value, labels in result.metrics:
-        if name in OCTET_TO_RATE:
-            key = f"{name}|{labels.get('interface', '')}"
+        interface = labels.get("interface", "")
+        if name == "interface_speed_mbps":
+            speeds[interface] = value  # used for utilisation, not stored
+        elif name in COUNTER_RATES:
+            key = f"{name}|{interface}"
             counters[key] = [value, now.timestamp()]
             if key in previous:
-                rate = counter_rate_bps(previous[key][0], value, now.timestamp() - previous[key][1])
+                rate_name, bits, scale = COUNTER_RATES[name]
+                rate = counter_rate(previous[key][0], value, now.timestamp() - previous[key][1], bits)
                 if rate is not None:
-                    rows.append((OCTET_TO_RATE[name], rate, labels))
+                    rates[(rate_name, interface)] = rates.get((rate_name, interface), 0.0) + rate * scale  # in+out errors add up
         else:
             rows.append((name, value, labels))
+    for (rate_name, interface), rate in rates.items():
+        labels = {"interface": interface} if interface else {}
+        rows.append((rate_name, rate, labels))
+        speed = speeds.get(interface)
+        if speed and rate_name in ("interface_in_bps", "interface_out_bps"):
+            util_name = rate_name.replace("_bps", "_util_percent")
+            rows.append((util_name, min(100.0, 100.0 * rate / (speed * 1_000_000)), labels))
     if not result.reachable:
         rows.append(("device_up", 0.0, {}))
     if rows:

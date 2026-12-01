@@ -271,6 +271,7 @@ def _health_from_metrics(metrics: Dict[str, float]) -> tuple[float, List[Dict[st
     apply("cpu_usage_percent", 15, 85.0, "CPU usage is above 85%")
     apply("memory_usage_percent", 15, 90.0, "Memory usage is above 90%")
     apply("interface_errors", 10, 0, "Interface errors detected")
+    apply("interface_errors_per_sec", 10, 1.0, "Interface errors above 1 per second")
     apply("disk_usage_percent", 10, 90.0, "Disk usage is above 90%")
 
     return max(0.0, round(score, 1)), issues
