@@ -38,14 +38,32 @@ async def client():
     from app.core.seed import seed_all
     from app.main import app
 
-    await db_manager.drop_all()
+    await _settle_background_work()
+    for attempt in range(5):  # a straggler holding a table lock can still deadlock DROP; wait and retry
+        try:
+            await db_manager.drop_all()
+            break
+        except Exception as exc:
+            if "deadlock" not in str(exc).lower() or attempt == 4:
+                raise
+            await asyncio.sleep(0.5 * (attempt + 1))
     await db_manager.create_all()
     async with db_manager.session() as db:
         await seed_all(db)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test/api/v1") as http:
         yield http
+    await _settle_background_work()
     await db_manager.close()
+
+
+async def _settle_background_work():
+    """Inline task fallbacks (automation runs, ...) may still be writing when the next module resets the schema."""
+    from app.core.dispatch import _background_tasks
+
+    pending = list(_background_tasks)
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def login(client, username, password):
