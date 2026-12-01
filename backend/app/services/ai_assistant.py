@@ -1260,6 +1260,8 @@ async def _local_answer(
         await run("get_active_alerts", {"limit": 10})
         if any(word in text for word in ("security", "threat", "attack")):
             await run("get_security_alerts", {"limit": 10})
+    elif any(word in text for word in ("security", "threat", "attack", "intrusion")):
+        await run("get_security_alerts", {"limit": 10})
     elif any(word in text for word in ("subnet", "ipam", "vlan", "ip address", "cidr")):
         await run("list_subnets")
     elif any(word in text for word in ("diagnose", "diagnostic", "ping", "latency", "troubleshoot")):
