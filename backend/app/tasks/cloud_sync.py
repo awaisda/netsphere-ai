@@ -1,7 +1,6 @@
 """
 Cloud provider sync tasks (thin Celery wrappers around app.services.cloud).
 """
-import asyncio
 import logging
 from uuid import UUID
 
@@ -9,6 +8,7 @@ from celery import shared_task
 from sqlalchemy import select
 
 from app.core.database import db_manager
+from app.tasks.runner import run_async
 from app.models import CloudProvider
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @shared_task
 def sync_all_providers():
     """Sync all active cloud providers."""
-    asyncio.run(_sync_all_providers_async())
+    run_async(_sync_all_providers_async())
 
 
 async def _sync_all_providers_async():
@@ -36,7 +36,7 @@ async def _sync_all_providers_async():
 @shared_task
 def sync_provider_task(provider_id: str):
     """Sync a specific cloud provider."""
-    asyncio.run(sync_provider_in_new_session(provider_id))
+    run_async(sync_provider_in_new_session(provider_id))
 
 
 async def sync_provider_in_new_session(provider_id: str) -> None:

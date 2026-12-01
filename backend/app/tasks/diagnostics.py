@@ -1,12 +1,12 @@
 """
 Diagnostic tasks for background execution.
 """
-import asyncio
 import logging
 from datetime import datetime, timezone
 from uuid import UUID
 from celery import shared_task
 from app.core.database import db_manager
+from app.tasks.runner import run_async
 from app.models import DiagnosticRun, DiagnosticRunStatusEnum
 
 logger = logging.getLogger(__name__)
@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
 def run_diagnostic_checks(self, run_id: str):
     """Run diagnostic checks for a diagnostic run (shared engine in app.services.diagnostics)."""
-    asyncio.run(run_diagnostic_in_new_session(run_id))
+    run_async(run_diagnostic_in_new_session(run_id))
 
 
 async def run_diagnostic_in_new_session(run_id: str) -> None:
@@ -37,7 +37,7 @@ async def run_diagnostic_in_new_session(run_id: str) -> None:
 @shared_task
 def cleanup_old_diagnostic_runs(days: int = 30):
     """Clean up old diagnostic runs."""
-    asyncio.run(_cleanup_old_diagnostic_runs_async(days))
+    run_async(_cleanup_old_diagnostic_runs_async(days))
 
 
 async def _cleanup_old_diagnostic_runs_async(days: int):

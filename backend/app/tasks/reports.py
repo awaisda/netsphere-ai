@@ -1,7 +1,6 @@
 """
 Report generation tasks.
 """
-import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
@@ -9,6 +8,7 @@ from celery import shared_task
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.core.database import db_manager
+from app.tasks.runner import run_async
 from app.models import NetworkNode, Alert, SecurityAlert, DiagnosticRun, AutomationRun, AuditLog
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @shared_task
 def generate_daily_reports():
     """Generate daily summary reports."""
-    asyncio.run(_generate_daily_reports_async())
+    run_async(_generate_daily_reports_async())
 
 
 async def _generate_daily_reports_async():
@@ -113,7 +113,7 @@ async def _generate_daily_reports_async():
 @shared_task
 def generate_weekly_reports():
     """Generate weekly summary reports."""
-    asyncio.run(_generate_weekly_reports_async())
+    run_async(_generate_weekly_reports_async())
 
 
 async def _generate_weekly_reports_async():
@@ -124,7 +124,7 @@ async def _generate_weekly_reports_async():
 @shared_task
 def generate_monthly_reports():
     """Generate monthly summary reports."""
-    asyncio.run(_generate_monthly_reports_async())
+    run_async(_generate_monthly_reports_async())
 
 
 async def _generate_monthly_reports_async():
@@ -135,7 +135,7 @@ async def _generate_monthly_reports_async():
 @shared_task
 def generate_on_demand_report(report_type: str, parameters: dict):
     """Generate on-demand report."""
-    asyncio.run(_generate_on_demand_report_async(report_type, parameters))
+    run_async(_generate_on_demand_report_async(report_type, parameters))
 
 
 async def _generate_on_demand_report_async(report_type: str, parameters: dict):

@@ -1,7 +1,6 @@
 """
 Monitoring tasks for alert evaluation and metric processing.
 """
-import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
@@ -9,6 +8,7 @@ from celery import shared_task
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.core.database import db_manager
+from app.tasks.runner import run_async
 from app.models import AlertRule, Alert, AlertStatusEnum, AlertSeverityEnum, DeviceMetric, MetricDefinition, NetworkNode
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @shared_task
 def evaluate_alert_rules():
     """Evaluate all enabled alert rules against current metrics."""
-    asyncio.run(_evaluate_alert_rules_async())
+    run_async(_evaluate_alert_rules_async())
 
 
 async def _evaluate_alert_rules_async():
@@ -140,7 +140,7 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
 @shared_task
 def cleanup_old_alerts(days: int = 30):
     """Clean up old resolved alerts."""
-    asyncio.run(_cleanup_old_alerts_async(days))
+    run_async(_cleanup_old_alerts_async(days))
 
 
 async def _cleanup_old_alerts_async(days: int):
@@ -163,7 +163,7 @@ async def _cleanup_old_alerts_async(days: int):
 @shared_task
 def aggregate_metrics():
     """Aggregate metrics for long-term storage."""
-    asyncio.run(_aggregate_metrics_async())
+    run_async(_aggregate_metrics_async())
 
 
 async def _aggregate_metrics_async():

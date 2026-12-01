@@ -1,7 +1,6 @@
 """
 Automation tasks for background execution.
 """
-import asyncio
 import logging
 from datetime import datetime, timezone
 from uuid import UUID
@@ -9,6 +8,7 @@ from celery import shared_task
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.core.database import db_manager
+from app.tasks.runner import run_async
 from app.models import AutomationRun, AutomationJob, ApprovalRequest, ApprovalStatusEnum, AutomationRunStatusEnum
 
 logger = logging.getLogger(__name__)
@@ -19,13 +19,13 @@ def execute_automation_run(self, run_id: str):
     """Execute an automation run (same engine the API uses inline)."""
     from app.services.automation import execute_run_in_new_session
 
-    asyncio.run(execute_run_in_new_session(run_id))
+    run_async(execute_run_in_new_session(run_id))
 
 
 @shared_task
 def check_pending_approvals():
     """Check for expired approval requests."""
-    asyncio.run(_check_pending_approvals_async())
+    run_async(_check_pending_approvals_async())
 
 
 async def _check_pending_approvals_async():
@@ -59,7 +59,7 @@ async def _check_pending_approvals_async():
 @shared_task
 def run_scheduled_jobs():
     """Run scheduled automation jobs."""
-    asyncio.run(_run_scheduled_jobs_async())
+    run_async(_run_scheduled_jobs_async())
 
 
 async def _run_scheduled_jobs_async():

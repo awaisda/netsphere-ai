@@ -1,13 +1,13 @@
 """
 Maintenance tasks for system health.
 """
-import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from celery import shared_task
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func
 from app.core.database import db_manager
+from app.tasks.runner import run_async
 from app.models import (
     Session as SessionModel, AuditLog, DeviceMetric, SecurityEvent,
     NodeStatusHistory, DiagnosticRun, AutomationRun, ApprovalRequest
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 @shared_task
 def check_node_status():
     """Check and update node statuses."""
-    asyncio.run(_check_node_status_async())
+    run_async(_check_node_status_async())
 
 
 async def _check_node_status_async():
@@ -64,7 +64,7 @@ async def _check_node_status_async():
 @shared_task
 def cleanup_old_data():
     """Clean up old data based on retention policies."""
-    asyncio.run(_cleanup_old_data_async())
+    run_async(_cleanup_old_data_async())
 
 
 async def _cleanup_old_data_async():
