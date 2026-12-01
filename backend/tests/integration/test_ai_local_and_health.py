@@ -47,3 +47,19 @@ async def test_health_uses_polled_metrics(client, admin):
 
     answer = await _ask(client, admin, "health of health-hot")
     assert "health-hot" in answer and "CPU" in answer, answer
+
+
+async def test_wildcards_typed_into_lookups_are_literal(client, admin):
+    from app.core.database import db_manager
+    from app.models import User
+    from app.services.ai_assistant import execute_tool
+    from sqlalchemy import select
+
+    await _node(client, admin, "wild_card-1", "10.20.30.80")
+    await _node(client, admin, "wildXcard-2", "10.20.30.81")
+    async with db_manager.session() as db:
+        user = (await db.execute(select(User).where(User.username == "admin"))).scalars().one()
+        assert "No node matched" in (await execute_tool(db, user, "get_node", {"node": "%"}))["error"]
+        listed = await execute_tool(db, user, "list_nodes", {"limit": 50})
+        assert (await execute_tool(db, user, "get_node", {"node": "wild_card"}))["nodes"][0]["name"] == "wild_card-1"  # '_' is not a wildcard
+    assert listed["nodes"]

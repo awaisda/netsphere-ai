@@ -157,7 +157,7 @@ async def _tool_list_nodes(
 async def _tool_get_node(
     db: AsyncSession, user: Any, node: str, **_: Any
 ) -> Dict[str, Any]:
-    query = select(NetworkNode).where(NetworkNode.name.ilike(f"%{node}%"))
+    query = select(NetworkNode).where(_contains(NetworkNode.name, node))
     try:
         query = select(NetworkNode).where(NetworkNode.id == UUID(node))
     except ValueError:
@@ -167,13 +167,13 @@ async def _tool_get_node(
     if not rows:
         return {"error": f"No node matched '{node}'"}
     nodes = []
+    link_counts: Dict[Any, int] = {}
+    for column in (NetworkConnection.source_node_id, NetworkConnection.target_node_id):  # one grouped query per side, not one per node
+        for node_id, total in (await db.execute(
+            select(column, func.count()).where(column.in_([r.id for r in rows])).group_by(column)
+        )).all():
+            link_counts[node_id] = link_counts.get(node_id, 0) + total
     for item in rows:
-        connections = await db.execute(
-            select(NetworkConnection).where(
-                (NetworkConnection.source_node_id == item.id)
-                | (NetworkConnection.target_node_id == item.id)
-            )
-        )
         nodes.append(
             {
                 "id": str(item.id),
@@ -184,7 +184,7 @@ async def _tool_get_node(
                 "vendor": item.vendor,
                 "model": item.model,
                 "location": item.location,
-                "connection_count": len(connections.scalars().all()),
+                "connection_count": link_counts.get(item.id, 0),
             }
         )
     return {"count": len(nodes), "nodes": nodes}
@@ -274,6 +274,12 @@ async def _tool_security_alerts(
     }
 
 
+def _contains(column, value: str):
+    """Case-insensitive substring match where % and _ typed by a user (or an attacker) are literal."""
+    escaped = str(value)[:200].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return column.ilike(f"%{escaped}%", escape="\\")
+
+
 async def _resolve_node(db: AsyncSession, ref: Optional[str]) -> Optional[NetworkNode]:
     """Find a node by UUID, exact name, or a unique partial name."""
     if not ref:
@@ -285,7 +291,7 @@ async def _resolve_node(db: AsyncSession, ref: Optional[str]) -> Optional[Networ
     exact = (await db.execute(select(NetworkNode).where(func.lower(NetworkNode.name) == str(ref).lower()))).scalars().first()
     if exact:
         return exact
-    matches = (await db.execute(select(NetworkNode).where(NetworkNode.name.ilike(f"%{ref}%")).limit(2))).scalars().all()
+    matches = (await db.execute(select(NetworkNode).where(_contains(NetworkNode.name, ref)).limit(2))).scalars().all()
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
@@ -598,7 +604,7 @@ async def _tool_cloud_resources(
         .limit(min(max(limit, 1), 200))
     )
     if provider_name:
-        query = query.where(CloudProvider.name.ilike(f"%{provider_name}%"))
+        query = query.where(_contains(CloudProvider.name, provider_name))
     result = await db.execute(query)
     resources = [
         {

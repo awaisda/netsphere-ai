@@ -40,6 +40,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Live cloud inventory adapters (without them the simulated inventory is used)
+aws = ["boto3>=1.34"]
+azure = ["azure-identity>=1.15", "azure-mgmt-resource>=23.0"]
+gcp = ["google-cloud-compute>=1.15"]
 dev = [
     "pytest>=7.4.0",
     "pytest-asyncio>=0.24.0",

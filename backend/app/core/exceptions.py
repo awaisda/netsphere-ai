@@ -195,6 +195,8 @@ async def generic_exception_handler(request: Request, exc: Exception) -> JSONRes
             "detail": "Internal server error" if not settings.DEBUG else str(exc),
             "code": "INTERNAL_ERROR",
         },
+        # This handler runs outside the user middleware stack, so add what support needs to trace the failure.
+        headers={"X-Request-ID": str(getattr(request.state, "request_id", ""))} if getattr(request.state, "request_id", None) else None,
     )
 
 
