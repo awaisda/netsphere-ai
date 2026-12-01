@@ -36,6 +36,14 @@ celery_app.conf.update(
     task_compression="gzip",
     # Beat schedule for periodic tasks
     beat_schedule={
+        "run-scheduled-jobs": {
+            "task": "app.tasks.automation.run_scheduled_jobs",
+            "schedule": 60.0,
+        },
+        "expire-pending-approvals": {
+            "task": "app.tasks.automation.check_pending_approvals",
+            "schedule": 300.0,
+        },
         # Run every 5 minutes
         "check-alert-rules": {
             "task": "app.tasks.monitoring.evaluate_alert_rules",

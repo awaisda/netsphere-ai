@@ -58,57 +58,62 @@ async def _check_pending_approvals_async():
 
 @shared_task
 def run_scheduled_jobs():
-    """Run scheduled automation jobs."""
-    run_async(_run_scheduled_jobs_async())
+    """Create runs for cron-scheduled jobs that are due (beat calls this every minute)."""
+    for run_id in run_async(_run_scheduled_jobs_async()):
+        execute_automation_run.delay(run_id)
 
 
-async def _run_scheduled_jobs_async():
+async def _run_scheduled_jobs_async(now: datetime | None = None) -> list[str]:
+    """Return ids of runs that are ready to execute; approval-gated runs only wait."""
+    from datetime import timedelta
+
     from croniter import croniter
-    
+
+    from app.models import AutomationTriggerTypeEnum, ApprovalTypeEnum, User
+
+    now = now or datetime.now(timezone.utc)
+    ready: list[str] = []
     async with db_manager.session() as db:
-        jobs = await db.execute(
-            select(AutomationJob).where(
-                AutomationJob.is_enabled == True,
-                AutomationJob.schedule_cron.isnot(None)
-            )
-        )
-        
-        now = datetime.now(timezone.utc)
-        
-        for job in jobs.scalars().all():
+        jobs = (await db.execute(
+            select(AutomationJob).where(AutomationJob.is_enabled.is_(True), AutomationJob.schedule_cron.isnot(None))
+        )).scalars().all()
+        for job in jobs:
             try:
-                cron = croniter(job.schedule_cron, now)
-                # Check if job should run now (within last minute)
-                prev_run = cron.get_prev(datetime)
-                if (now - prev_run).total_seconds() < 60:
-                    # Create run
-                    run = AutomationRun(
-                        job_id=job.id,
-                        trigger_type="scheduled",
-                        parameters=job.parameters,
-                        dry_run=job.dry_run_by_default,
-                    )
-                    
-                    if job.requires_approval:
-                        run.status = AutomationRunStatusEnum.WAITING_APPROVAL
-                        run.approval_requested_at = now
-                        
-                        approval = ApprovalRequest(
-                            run_id=run.id,
-                            approvers=job.parameters.get("approvers", []),
-                            approval_type=job.parameters.get("approval_type", "any"),
-                            expires_at=now.replace(hour=23, minute=59),
-                        )
-                        db.add(approval)
-                    else:
-                        run.status = AutomationRunStatusEnum.RUNNING
-                        run.started_at = now
-                    
-                    db.add(run)
-                    await db.flush()
-                    
-                    logger.info(f"Scheduled job {job.name} triggered (run: {run.id})")
-            except Exception as e:
-                logger.exception(f"Error scheduling job {job.name}: {e}")
-        
-        await db.commit()
+                due = croniter(job.schedule_cron, now).get_prev(datetime)
+                if (now - due).total_seconds() >= 60:
+                    continue
+                already = await db.scalar(select(AutomationRun.id).where(
+                    AutomationRun.job_id == job.id,
+                    AutomationRun.trigger_type == AutomationTriggerTypeEnum.SCHEDULED,
+                    AutomationRun.created_at >= due,
+                ))
+                if already:
+                    continue
+                run = AutomationRun(
+                    job_id=job.id,
+                    trigger_type=AutomationTriggerTypeEnum.SCHEDULED,
+                    parameters=job.parameters or {},
+                    dry_run=job.dry_run_by_default,
+                )
+                needs_approval = job.requires_approval and not run.dry_run
+                if needs_approval:
+                    run.status = AutomationRunStatusEnum.WAITING_APPROVAL
+                    run.approval_requested_at = now
+                else:
+                    run.status = AutomationRunStatusEnum.PENDING
+                db.add(run)
+                await db.flush()
+                if needs_approval:
+                    approvers = (await db.execute(
+                        select(User.id).where(User.is_superuser.is_(True), User.is_active.is_(True))
+                    )).scalars().all()
+                    db.add(ApprovalRequest(
+                        run_id=run.id, approvers=list(approvers),
+                        approval_type=ApprovalTypeEnum.ANY, expires_at=now + timedelta(hours=24),
+                    ))
+                else:
+                    ready.append(str(run.id))
+                logger.info("Scheduled job %s triggered (run %s)", job.name, run.id)
+            except Exception:
+                logger.exception("Error scheduling job %s", job.name)
+    return ready
