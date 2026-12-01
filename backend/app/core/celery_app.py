@@ -40,6 +40,10 @@ celery_app.conf.update(
             "task": "app.tasks.config_backup.backup_all_configs",
             "schedule": 86400.0,
         },
+        "resolve-log-alerts": {
+            "task": "app.tasks.monitoring.resolve_log_alerts",
+            "schedule": 300.0,
+        },
         "rollup-metrics": {
             "task": "app.tasks.monitoring.rollup_metrics",
             "schedule": 600.0,

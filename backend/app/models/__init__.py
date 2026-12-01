@@ -268,6 +268,22 @@ class MetricRollupHourly(Base):
     )
 
 
+class LogRule(Base):
+    """Syslog pattern -> alert (see services/logrules.py)."""
+
+    __tablename__ = "log_rules"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    pattern: Mapped[str] = mapped_column(String(200), nullable=False)
+    max_severity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)  # syslog 0..7; only this severe or worse
+    min_count: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    window_seconds: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    alert_severity: Mapped[str] = mapped_column(String(20), default="warning", nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class NotificationChannel(Base):
     """Where new alerts are sent. The URL is a secret (webhooks grant posting rights) and is stored encrypted."""
 

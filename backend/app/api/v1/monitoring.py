@@ -11,7 +11,7 @@ from app.core.exceptions import NotFoundError, ValidationError
 from app.core.websocket import broadcast_event
 from app.models import Alert, AlertStatusEnum, AlertRule, DeviceMetric, MetricDefinition, NetworkNode
 from app.schemas import (
-    ChannelCreate, ChannelUpdate, MaintenanceCreate,
+    ChannelCreate, ChannelUpdate, MaintenanceCreate, LogRuleCreate, LogRuleUpdate,
     AlertListResponse,
     AlertResponse,
     AlertRuleCreate,
@@ -267,6 +267,56 @@ async def service_report(
 
     report = await build_report(db, days)
     return HTMLResponse(render_html(report)) if format == "html" else report
+
+
+def _log_rule_json(rule) -> dict:
+    return {"id": str(rule.id), "name": rule.name, "pattern": rule.pattern, "max_severity": rule.max_severity, "min_count": rule.min_count,
+            "window_seconds": rule.window_seconds, "alert_severity": rule.alert_severity, "is_enabled": rule.is_enabled}
+
+
+@router.get("/log-rules")
+async def list_log_rules(current_user=Depends(require_permission("monitoring", "read")), db: AsyncSession = Depends(get_db)):
+    from app.models import LogRule
+
+    return {"rules": [_log_rule_json(r) for r in (await db.execute(select(LogRule).order_by(LogRule.name))).scalars()]}
+
+
+@router.post("/log-rules", status_code=status.HTTP_201_CREATED)
+async def create_log_rule(data: LogRuleCreate, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    """Alert when syslog messages matching a pattern arrive (e.g. 'bgp*down', 'authentication failed' x5 in 5 min)."""
+    from app.core.exceptions import ConflictError
+    from app.models import LogRule
+
+    if (await db.execute(select(LogRule).where(LogRule.name == data.name))).scalar_one_or_none():
+        raise ConflictError("A log rule with this name already exists")
+    rule = LogRule(**data.model_dump())
+    db.add(rule)
+    await db.commit()
+    return _log_rule_json(rule)
+
+
+@router.patch("/log-rules/{rule_id}")
+async def update_log_rule(rule_id: UUID, data: LogRuleUpdate, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.models import LogRule
+
+    rule = await db.get(LogRule, rule_id)
+    if rule is None:
+        raise NotFoundError("Log rule", str(rule_id))
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(rule, field, value)
+    await db.commit()
+    return _log_rule_json(rule)
+
+
+@router.delete("/log-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_log_rule(rule_id: UUID, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.models import LogRule
+
+    rule = await db.get(LogRule, rule_id)
+    if rule is None:
+        raise NotFoundError("Log rule", str(rule_id))
+    await db.delete(rule)
+    await db.commit()
 
 
 @router.get("/incidents")

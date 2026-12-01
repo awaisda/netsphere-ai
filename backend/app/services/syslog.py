@@ -56,13 +56,24 @@ async def store_events(events: List[Dict[str, Any]]) -> int:
     """Insert parsed events, linking each to the node whose management IP sent it."""
     if not events:
         return 0
+    from app.services.alerting import flush_new_alerts
+    from app.services.logrules import evaluate_new_events
+
     async with db_manager.session() as db:
         ips = {event["source_ip"] for event in events}
         nodes = {str(ip): node_id for ip, node_id in (await db.execute(
             select(NetworkNode.management_ip, NetworkNode.id).where(NetworkNode.management_ip.in_(list(ips)))
         )).all()}
         for event in events:
-            db.add(SyslogEvent(node_id=nodes.get(event["source_ip"]), **event))
+            event["node_id"] = nodes.get(event["source_ip"])
+            db.add(SyslogEvent(**event))
+        await db.flush()
+        try:
+            async with db.begin_nested():
+                await evaluate_new_events(db, events)
+        except Exception:
+            logger.exception("Log rule evaluation failed")  # never lose log messages because a rule misbehaved
+    await flush_new_alerts(db)  # after the commit above: notify about alerts the rules raised
     return len(events)
 
 

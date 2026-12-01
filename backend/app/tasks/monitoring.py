@@ -140,6 +140,19 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
 
 
 @shared_task
+def resolve_log_alerts():
+    """Close syslog-pattern alerts whose pattern went quiet (beat: every 5 minutes)."""
+    return run_async(_resolve_log_alerts_async())
+
+
+async def _resolve_log_alerts_async():
+    from app.services.logrules import resolve_quiet_alerts
+
+    async with db_manager.session() as db:
+        return await resolve_quiet_alerts(db)
+
+
+@shared_task
 def rollup_metrics():
     """Hourly summaries of raw samples (beat: every 10 minutes; idempotent)."""
     return run_async(_rollup_metrics_async())

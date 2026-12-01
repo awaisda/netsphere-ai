@@ -891,6 +891,38 @@ class AIPendingActionResponse(BaseSchema):
     resolved_at: Optional[datetime] = None
 
 
+class LogRuleCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    pattern: str = Field(min_length=1, max_length=200, description="Text to look for; * = any text, ? = one character; case-insensitive")
+    max_severity: Optional[int] = Field(default=None, ge=0, le=7, description="Only messages at least this severe (0 emergency .. 7 debug)")
+    min_count: int = Field(default=1, ge=1, le=100000)
+    window_seconds: int = Field(default=300, ge=10, le=86400)
+    alert_severity: Literal["info", "warning", "critical"] = "warning"
+
+    @field_validator("pattern")
+    @classmethod
+    def _pattern(cls, value: str) -> str:
+        from app.services.logrules import validate_pattern
+
+        return validate_pattern(value)
+
+
+class LogRuleUpdate(BaseModel):
+    pattern: Optional[str] = Field(default=None, max_length=200)
+    max_severity: Optional[int] = Field(default=None, ge=0, le=7)
+    min_count: Optional[int] = Field(default=None, ge=1, le=100000)
+    window_seconds: Optional[int] = Field(default=None, ge=10, le=86400)
+    alert_severity: Optional[Literal["info", "warning", "critical"]] = None
+    is_enabled: Optional[bool] = None
+
+    @field_validator("pattern")
+    @classmethod
+    def _pattern(cls, value):
+        from app.services.logrules import validate_pattern
+
+        return None if value is None else validate_pattern(value)
+
+
 class ChannelCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     kind: Literal["webhook", "slack"] = "webhook"
