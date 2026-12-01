@@ -6,11 +6,13 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_active_user, get_db, require_permission
 from app.core.exceptions import NotFoundError, ConflictError
-from app.models import NetworkNode, NetworkConnection, NodeStatusHistory
+from app.models import DeviceMetric, NetworkNode, NetworkConnection, NodeStatusHistory
+from app.services.polling import discover_links, get_snmp_config, poll_node, set_snmp_config
 from app.schemas import (
     NodeCreate, NodeUpdate, NodeResponse, NodeDetailResponse,
     ConnectionCreate, ConnectionResponse, TopologyGraph, PathResponse,
     NodeStatusResponse, TopologyFilters, PaginatedResponse,
+    SnmpConfigIn, SnmpStatusResponse, PollResultResponse,
 )
 import logging
 
@@ -107,6 +109,54 @@ async def get_node(
     if not node:
         raise NotFoundError("Node", str(node_id))
     return node
+
+
+async def _node_or_404(db: AsyncSession, node_id: UUID) -> NetworkNode:
+    node = await db.get(NetworkNode, node_id)
+    if not node:
+        raise NotFoundError("Node", str(node_id))
+    return node
+
+
+@router.put("/nodes/{node_id}/snmp", response_model=SnmpStatusResponse)
+async def set_node_snmp(
+    node_id: UUID,
+    config: SnmpConfigIn,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Store SNMP credentials for a node (encrypted; write-only)."""
+    node = await _node_or_404(db, node_id)
+    set_snmp_config(node, config.model_dump(exclude_none=True))
+    await db.commit()
+    return SnmpStatusResponse(configured=True, version=config.version)
+
+
+@router.get("/nodes/{node_id}/snmp", response_model=SnmpStatusResponse)
+async def get_node_snmp(
+    node_id: UUID,
+    current_user = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    node = await _node_or_404(db, node_id)
+    config = get_snmp_config(node)
+    return SnmpStatusResponse(configured=bool(config), version=config["version"] if config else None)
+
+
+@router.post("/nodes/{node_id}/poll", response_model=PollResultResponse)
+async def poll_node_now(
+    node_id: UUID,
+    current_user = Depends(require_permission("topology", "write")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Poll the node over SNMP right now and discover LLDP neighbours."""
+    node = await _node_or_404(db, node_id)
+    before = await db.scalar(select(func.count()).select_from(DeviceMetric).where(DeviceMetric.node_id == node.id))
+    result = await poll_node(db, node)
+    links = await discover_links(db, node) if result.reachable else 0
+    await db.commit()
+    after = await db.scalar(select(func.count()).select_from(DeviceMetric).where(DeviceMetric.node_id == node.id))
+    return PollResultResponse(reachable=result.reachable, metrics_recorded=after - before, links_discovered=links, error=result.error)
 
 
 @router.patch("/nodes/{node_id}", response_model=NodeResponse)

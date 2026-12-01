@@ -386,6 +386,8 @@ class NetworkNode(Base):
     status: Mapped[NodeStatusEnum] = mapped_column(ValueEnum(NodeStatusEnum), default=NodeStatusEnum.UNKNOWN, nullable=False, index=True)
     metadata_: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     labels: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
+    # Fernet-encrypted JSON (SNMP community / v3 keys). Never returned by the API, never logged.
+    snmp_config_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False

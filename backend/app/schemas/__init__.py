@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional, List, Dict, Any, Literal, Generic, TypeVar
 from uuid import UUID
 from enum import Enum
-from pydantic import BaseModel, Field, EmailStr, field_validator, ConfigDict
+from pydantic import BaseModel, Field, EmailStr, field_validator, model_validator, ConfigDict
 from ipaddress import IPv4Network, IPv4Address, IPv6Network, IPv6Address
 import ipaddress
 
@@ -290,6 +290,38 @@ class NodeResponse(BaseSchema):
     created_by: Optional[UUID] = None
     created_at: datetime
     updated_at: datetime
+
+
+class SnmpConfigIn(BaseModel):
+    """Write-only: credentials are encrypted at rest and never returned."""
+
+    version: Literal["2c", "3"] = "2c"
+    community: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    username: Optional[str] = Field(default=None, max_length=100)
+    auth_key: Optional[str] = Field(default=None, min_length=8, max_length=200)
+    priv_key: Optional[str] = Field(default=None, min_length=8, max_length=200)
+
+    @model_validator(mode="after")
+    def _check(self):
+        if self.version == "2c" and not self.community:
+            raise ValueError("community is required for SNMP v2c")
+        if self.version == "3" and not self.username:
+            raise ValueError("username is required for SNMP v3")
+        if self.version == "3" and self.priv_key and not self.auth_key:
+            raise ValueError("priv_key needs auth_key (authPriv)")
+        return self
+
+
+class SnmpStatusResponse(BaseModel):
+    configured: bool
+    version: Optional[str] = None
+
+
+class PollResultResponse(BaseModel):
+    reachable: bool
+    metrics_recorded: int
+    links_discovered: int = 0
+    error: Optional[str] = None
 
 
 class NodeDetailResponse(NodeResponse):

@@ -29,7 +29,7 @@ async def _check_node_status_async():
     
     async with db_manager.session() as db:
         nodes = await db.execute(
-            select(NetworkNode).where(NetworkNode.management_ip.isnot(None))
+            select(NetworkNode).where(NetworkNode.management_ip.isnot(None), NetworkNode.snmp_config_encrypted.is_(None))
         )
         
         for node in nodes.scalars().all():
