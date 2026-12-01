@@ -96,5 +96,6 @@ jobs:
         working-directory: infrastructure
         env:
           JWT_SECRET_KEY: ci-placeholder
+          ENCRYPTION_KEY: ci-placeholder
           GRAFANA_ADMIN_PASSWORD: ci-placeholder
         run: docker compose config --quiet
