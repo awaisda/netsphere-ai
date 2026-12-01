@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../api/client';
 import { SnmpPanel } from './SnmpPanel';
+import { ConfigPanel } from './ConfigPanel';
 import { toast } from '../../stores/toast';
 import type {
   NodeType,
@@ -612,6 +613,8 @@ export default function Topology() {
             </div>
 
             <SnmpPanel nodeId={detailNode.id} />
+
+            <ConfigPanel nodeId={detailNode.id} />
 
             <div className="flex justify-end gap-2 border-t border-dark-200 pt-4">
               <Button variant="secondary" onClick={() => openCreateConnection(detailNode.id)}>

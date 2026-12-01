@@ -414,6 +414,42 @@ class ApiClient {
     return response.data;
   }
 
+  async setNodeSsh(nodeId: UUID, config: { username: string; password: string }): Promise<void> {
+    await this.client.put(`/topology/nodes/${nodeId}/ssh`, config);
+  }
+
+  async backupNode(nodeId: UUID): Promise<{ changed: boolean; first?: boolean; snapshot_id: number }> {
+    const response = await this.client.post(`/topology/nodes/${nodeId}/backup`);
+    return response.data;
+  }
+
+  async getNodeConfigs(
+    nodeId: UUID
+  ): Promise<{ snapshots: Array<{ id: number; taken_at: string; sha256: string; size_bytes: number }> }> {
+    const response = await this.client.get(`/topology/nodes/${nodeId}/configs`);
+    return response.data;
+  }
+
+  async diffNodeConfigs(nodeId: UUID): Promise<{ identical: boolean; diff: string }> {
+    const response = await this.client.get(`/topology/nodes/${nodeId}/configs/diff`);
+    return response.data;
+  }
+
+  async getSyslog(params: { q?: string; max_severity?: number; node_id?: string }): Promise<{
+    items: Array<{
+      id: number;
+      received_at: string;
+      source_ip: string;
+      severity: number;
+      app_name: string | null;
+      message: string;
+    }>;
+    total: number;
+  }> {
+    const response = await this.client.get('/monitoring/syslog', { params });
+    return response.data;
+  }
+
   async deleteNode(nodeId: UUID): Promise<void> {
     await this.client.delete(`/topology/nodes/${nodeId}`);
   }
