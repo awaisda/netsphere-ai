@@ -1,8 +1,13 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Public placeholder values from the docs/.env.example; never acceptable outside development.
+DEFAULT_JWT_SECRET = "your-super-secret-jwt-key-change-in-production-min-32-chars"
+DEFAULT_ENCRYPTION_KEY = "your-32-byte-encryption-key-here!!"
 
 
 class Settings(BaseSettings):
@@ -46,7 +51,7 @@ class Settings(BaseSettings):
 
     # JWT Authentication
     JWT_SECRET_KEY: str = Field(
-        default="your-super-secret-jwt-key-change-in-production-min-32-chars",
+        default=DEFAULT_JWT_SECRET,
         validation_alias="JWT_SECRET_KEY"
     )
     JWT_ALGORITHM: str = "RS256"
@@ -80,7 +85,7 @@ class Settings(BaseSettings):
     PASSWORD_REQUIRE_SPECIAL: bool = True
 
     # Encryption
-    ENCRYPTION_KEY: str = "your-32-byte-encryption-key-here!!"
+    ENCRYPTION_KEY: str = DEFAULT_ENCRYPTION_KEY
 
     # Monitoring
     PROMETHEUS_METRICS_ENABLED: bool = True
@@ -183,6 +188,22 @@ class Settings(BaseSettings):
         if v not in allowed:
             raise ValueError(f"SIMULATION_DEFAULT_ENGINE must be one of {allowed}")
         return v
+
+    @model_validator(mode="after")
+    def _refuse_insecure_secrets(self) -> "Settings":
+        """Fail fast in staging/production: a public default secret means anyone can
+        forge login tokens."""
+        if self.APP_ENV == "development":
+            return self
+        problems = []
+        uses_hmac = not Path(self.JWT_PRIVATE_KEY_PATH).exists()
+        if uses_hmac and (self.JWT_SECRET_KEY == DEFAULT_JWT_SECRET or len(self.JWT_SECRET_KEY) < 32):
+            problems.append("JWT_SECRET_KEY must be set to a random value of at least 32 characters")
+        if self.ENCRYPTION_KEY == DEFAULT_ENCRYPTION_KEY:
+            problems.append("ENCRYPTION_KEY must be changed from the default")
+        if problems:
+            raise ValueError(f"Insecure configuration for APP_ENV={self.APP_ENV}: " + "; ".join(problems))
+        return self
 
     @property
     def is_development(self) -> bool:
