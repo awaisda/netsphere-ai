@@ -49,6 +49,7 @@ export interface UserResponse {
   full_name: string | null;
   is_active: boolean;
   is_superuser: boolean;
+  tenant_id?: string | null;
   mfa_enabled: boolean;
   last_login: string | null;
   created_at: string;

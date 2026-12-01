@@ -527,6 +527,43 @@ class ApiClient {
     return response.data;
   }
 
+  async getOnboarding(): Promise<{
+    steps: Array<{ id: string; title: string; done: boolean; hint: string; link: string }>;
+    done: number;
+    total: number;
+  }> {
+    const response = await this.client.get('/monitoring/onboarding');
+    return response.data;
+  }
+
+  async getTenants(): Promise<{ tenants: Array<{ id: string; name: string }> }> {
+    const response = await this.client.get('/users/tenants');
+    return response.data;
+  }
+
+  async createTenant(name: string): Promise<{ id: string; name: string }> {
+    const response = await this.client.post('/users/tenants', { name });
+    return response.data;
+  }
+
+  async createCustomerUser(data: {
+    email: string;
+    username: string;
+    password: string;
+    full_name?: string;
+    tenant_id: string;
+  }): Promise<{ id: string }> {
+    const response = await this.client.post('/users', data);
+    return response.data;
+  }
+
+  async assignRoleByName(userId: string, roleName: string): Promise<void> {
+    const roles = await this.client.get<Array<{ id: string; name: string }>>('/users/roles/');
+    const role = roles.data.find((item) => item.name === roleName);
+    if (!role) throw new Error(`Role ${roleName} not found`);
+    await this.client.post(`/users/${userId}/roles`, null, { params: { role_id: role.id } });
+  }
+
   async deleteNode(nodeId: UUID): Promise<void> {
     await this.client.delete(`/topology/nodes/${nodeId}`);
   }

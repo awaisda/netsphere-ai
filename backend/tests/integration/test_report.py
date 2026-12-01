@@ -68,3 +68,16 @@ async def test_report_is_scoped_to_the_tenant(client, admin):
     assert a["devices"]["total"] == 1 and a["availability_percent"] == 100.0 and a["busiest_cpu"][0]["name"] == "rep-own-a"
     assert b["devices"]["total"] == 1 and b["availability_percent"] == 0.0 and b["busiest_cpu"][0]["name"] == "rep-own-b"
     assert "rep-own-b" not in (await client.get("/monitoring/report", params={"format": "html"}, headers=user_a)).text
+
+
+async def test_onboarding_checklist_reflects_real_state(client, admin):
+    body = (await client.get("/monitoring/onboarding", headers=admin)).json()
+    ids = [s["id"] for s in body["steps"]]
+    assert ids == ["devices", "snmp", "data", "rules", "channel", "syslog", "logrules", "backup", "mfa"]
+    assert body["total"] == 9 and body["done"] == sum(s["done"] for s in body["steps"])
+    assert next(s for s in body["steps"] if s["id"] == "devices")["done"] is True  # earlier tests created nodes
+    from tests.integration.test_tenancy import _tenant_user
+
+    _, empty_tenant = await _tenant_user(client, admin, "onbtenant")
+    mine = {s["id"]: s["done"] for s in (await client.get("/monitoring/onboarding", headers=empty_tenant)).json()["steps"]}
+    assert mine["devices"] is False and mine["snmp"] is False and mine["backup"] is False  # a new customer starts from zero

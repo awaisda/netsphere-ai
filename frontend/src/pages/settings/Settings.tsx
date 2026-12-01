@@ -1,3 +1,4 @@
+import { CustomersTab } from './CustomersTab';
 import { Card, Button, Input, Select, Tabs, Badge, Alert, Modal, LoadingSpinner } from '../../components/ui';
 import { User, Shield, Key, Plus, Key as KeyIcon, Copy, Monitor } from 'lucide-react';
 import { useState } from 'react';
@@ -25,12 +26,16 @@ const copy = async (text: string) => {
 };
 
 export default function Settings() {
+  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('profile');
 
   const tabs = [
     { id: 'profile', label: 'Profile', icon: <User className="w-4 h-4" />, render: () => <ProfileTab /> },
     { id: 'security', label: 'Security', icon: <Shield className="w-4 h-4" />, render: () => <SecurityTab /> },
     { id: 'api-keys', label: 'API Keys', icon: <Key className="w-4 h-4" />, render: () => <ApiKeysTab /> },
+    ...(user?.is_superuser && !user?.tenant_id
+      ? [{ id: 'customers', label: 'Customers', icon: <User className="w-4 h-4" />, render: () => <CustomersTab /> }]
+      : []),
   ];
 
   return (

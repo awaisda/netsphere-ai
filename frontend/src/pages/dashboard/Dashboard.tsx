@@ -3,6 +3,7 @@ import { Server, AlertTriangle, Network, TrendingUp, Activity } from 'lucide-rea
 import { Card, Badge, SkeletonCard } from '../../components/ui';
 import { api } from '../../api/client';
 import { clsx } from 'clsx';
+import { OnboardingCard } from './OnboardingCard';
 
 function StatCard({ title, value, icon: Icon, color, trend }: { title: string; value: number | string; icon: React.ComponentType<{ className?: string }>; color: 'primary' | 'success' | 'warning' | 'danger' | 'info'; trend?: string }) {
   const colors = {
@@ -82,6 +83,7 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
+      <OnboardingCard />
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <StatCard title="Total Devices" value={stats.total_nodes} icon={Server} color="primary" />

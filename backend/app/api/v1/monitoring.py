@@ -319,6 +319,32 @@ async def delete_log_rule(rule_id: UUID, current_user=Depends(require_permission
     await db.commit()
 
 
+@router.get("/onboarding")
+async def onboarding(current_user=Depends(require_permission("monitoring", "read")), db: AsyncSession = Depends(get_db)):
+    """First-run checklist computed from real data (tenant users: about their own devices)."""
+    from datetime import timedelta
+
+    from app.models import ConfigSnapshot, LogRule, NotificationChannel, SyslogEvent
+
+    async def count(model, *where) -> int:
+        return await db.scalar(select(func.count()).select_from(model).where(*where)) or 0
+
+    now = datetime.now(timezone.utc)
+    steps = [
+        ("devices", "Add your devices", await count(NetworkNode) > 0, "Use Discover on the Topology page to sweep a subnet, or add a device by hand.", "/topology"),
+        ("snmp", "Give devices SNMP access", await count(NetworkNode, NetworkNode.snmp_config_encrypted.isnot(None)) > 0, "Open a device and set its SNMP credentials (v3 is best).", "/topology"),
+        ("data", "See live metrics arrive", await count(DeviceMetric, DeviceMetric.recorded_at >= now - timedelta(minutes=15)) > 0, "Needs a Celery worker + beat running; press Poll now on a device to test.", "/monitoring"),
+        ("rules", "Create an alert rule", await count(AlertRule) > 0, "For example: CPU above 85% for 5 minutes.", "/monitoring"),
+        ("channel", "Send alerts to Slack or a webhook", await count(NotificationChannel) > 0, "Monitoring > Alerting: add a channel and press Send test.", "/monitoring"),
+        ("syslog", "Receive syslog from devices", await count(SyslogEvent) > 0, "Set SYSLOG_ENABLED=true and point devices at UDP 514 (compose maps it to 5514).", "/monitoring"),
+        ("logrules", "Alert on important log lines", await count(LogRule) > 0, "Monitoring > Syslog: add a rule such as 'bgp*down'.", "/monitoring"),
+        ("backup", "Back up device configurations", await count(ConfigSnapshot) > 0, "Open a device, save its SSH login and press Back up now.", "/topology"),
+        ("mfa", "Protect your account with MFA", bool(current_user.mfa_enabled), "Settings > Security: enable multi-factor authentication.", "/settings"),
+    ]
+    items = [{"id": i, "title": t, "done": d, "hint": h, "link": l} for i, t, d, h, l in steps]
+    return {"steps": items, "done": sum(1 for s in items if s["done"]), "total": len(items)}
+
+
 @router.get("/incidents")
 async def list_incidents(
     window_minutes: int = Query(120, ge=5, le=1440),
