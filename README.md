@@ -8,7 +8,7 @@ configs (MikroTik, Cisco), raises alerts (rules + statistical anomalies) grouped
 notifies Slack/webhooks, pauses alerts during maintenance, produces customer service reports, isolates customers (tenants),
 and lets an AI assistant investigate and *propose* fixes that only a different MFA-verified human can approve.
 See `docs/STATUS.md` (what is done and not verified), `docs/OPERATIONS.md` (sizing from measurements, install, backup),
-`docs/MARKET_READINESS.md` (scorecard).
+`docs/MARKET_READINESS.md` (scorecard), `docs/MODULES.md` (every module: built, not verified, not built).
 
 - `backend/` FastAPI + SQLAlchemy (async, PostgreSQL) + Celery
 - `frontend/` React 19 + Vite + TanStack Query
