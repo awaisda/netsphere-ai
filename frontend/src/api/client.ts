@@ -394,6 +394,26 @@ class ApiClient {
     return response.data;
   }
 
+  async getNodeSnmp(nodeId: UUID): Promise<{ configured: boolean; version: string | null }> {
+    const response = await this.client.get(`/topology/nodes/${nodeId}/snmp`);
+    return response.data;
+  }
+
+  async setNodeSnmp(
+    nodeId: UUID,
+    config: { version: '2c' | '3'; community?: string; username?: string; auth_key?: string; priv_key?: string }
+  ): Promise<{ configured: boolean; version: string | null }> {
+    const response = await this.client.put(`/topology/nodes/${nodeId}/snmp`, config);
+    return response.data;
+  }
+
+  async pollNode(
+    nodeId: UUID
+  ): Promise<{ reachable: boolean; metrics_recorded: number; links_discovered: number; error: string | null }> {
+    const response = await this.client.post(`/topology/nodes/${nodeId}/poll`);
+    return response.data;
+  }
+
   async deleteNode(nodeId: UUID): Promise<void> {
     await this.client.delete(`/topology/nodes/${nodeId}`);
   }
