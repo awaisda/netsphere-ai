@@ -126,6 +126,7 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
             "detail": exc.detail,
             "code": "HTTP_ERROR",
         },
+        headers=getattr(exc, "headers", None),  # keep Retry-After / WWW-Authenticate
     )
 
 

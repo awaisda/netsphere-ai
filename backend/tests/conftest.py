@@ -16,6 +16,7 @@ os.environ.update(
         "APP_ENV": "development",
         "DEBUG": "false",
         "RATE_LIMIT_ENABLED": "false",
+        "ALLOW_SELF_REGISTRATION": "true",  # fixtures register users; the default (off) is tested explicitly
         "BCRYPT_ROUNDS": "4",  # fast hashing in tests
         "JWT_ALGORITHM": "HS256",
         "JWT_SECRET_KEY": "test-secret-key-that-is-long-enough-for-hs256-signing",

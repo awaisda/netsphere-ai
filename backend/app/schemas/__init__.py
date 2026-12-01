@@ -109,6 +109,7 @@ class RefreshTokenResponse(BaseSchema):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+    refresh_token: Optional[str] = None  # set when the refresh token is rotated
 
 
 class UserCreate(BaseModel):

@@ -177,8 +177,9 @@ class ApiClient {
           { refresh_token: refreshToken },
           { headers: { 'Content-Type': 'application/json' } }
         );
-        const { access_token } = response.data;
+        const { access_token, refresh_token } = response.data;
         localStorage.setItem('access_token', access_token);
+        if (refresh_token) localStorage.setItem('refresh_token', refresh_token); // rotated: the old one is now dead
         return access_token;
       } finally {
         this.refreshTokenPromise = null;

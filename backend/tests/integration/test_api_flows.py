@@ -67,11 +67,12 @@ async def test_refresh_works_with_multiple_sessions_and_logout_revokes(client):
     first = await login(client, **ADMIN)
     await login(client, **ADMIN)  # second session for the same user
     refreshed = await client.post("/auth/refresh", json={"refresh_token": first["refresh_token"]})
-    assert refreshed.status_code == 200
+    assert refreshed.status_code == 200 and refreshed.json()["refresh_token"] != first["refresh_token"]  # rotated
 
-    out = await client.post("/auth/logout", json={"refresh_token": first["refresh_token"]}, headers=bearer(first))
+    rotated = refreshed.json()
+    out = await client.post("/auth/logout", json={"refresh_token": rotated["refresh_token"]}, headers={"Authorization": f"Bearer {rotated['access_token']}"})
     assert out.status_code == 200
-    again = await client.post("/auth/refresh", json={"refresh_token": first["refresh_token"]})
+    again = await client.post("/auth/refresh", json={"refresh_token": rotated["refresh_token"]})
     assert again.status_code == 401
 
 

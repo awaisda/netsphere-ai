@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     AI_SYSTEM_PROMPT_FILE: str = "./prompts/system_prompt.txt"
     AI_TOOL_MAX_ITERATIONS: int = 6
     MCP_ENABLED: bool = True
+    ALLOW_SELF_REGISTRATION: bool = False  # accounts are normally created by an admin
+    MAX_FAILED_LOGINS: int = 5
+    LOCKOUT_MINUTES: int = 15
     SYSLOG_ENABLED: bool = False  # UDP receiver; point devices at SYSLOG_PORT
     SYSLOG_HOST: str = "0.0.0.0"
     SYSLOG_PORT: int = 5514  # >1024 so no root is needed; map 514 -> 5514 in Docker

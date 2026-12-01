@@ -36,7 +36,7 @@ from app.core.security import (
     hash_backup_code,
     verify_backup_code,
 )
-from app.core.exceptions import ValidationError, ConflictError, NotFoundError
+from app.core.exceptions import ValidationError, ConflictError, NotFoundError, ForbiddenError
 from app.models import User, Session as SessionModel, APIKey, Role, UserRole
 from app.schemas import (
     TokenResponse,
@@ -62,7 +62,9 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register(user_data: UserCreate, db: AsyncSession = Depends(get_db)):
-    """Register a new user."""
+    """Register a new user (only when ALLOW_SELF_REGISTRATION is on; otherwise an admin creates accounts)."""
+    if not settings.ALLOW_SELF_REGISTRATION:
+        raise ForbiddenError("Self-registration is disabled; ask an administrator for an account", code="REGISTRATION_DISABLED")
     # Check if user exists
     existing = await db.execute(
         select(User).where((User.email == user_data.email) | (User.username == user_data.username))
@@ -142,9 +144,14 @@ async def login(
     )
     user = result.scalar_one_or_none()
 
+    if user is not None and _locked(user):
+        request.state.audit_detail = {"username": form_data.username[:100], "locked": True}
+        raise _too_many()
     if not user or not verify_password(form_data.password, user.password_hash):
         FAILED_LOGINS.inc()
         request.state.audit_detail = {"username": form_data.username[:100]}
+        if user is not None:
+            await _register_failure(db, user)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -160,7 +167,28 @@ async def login(
     if user.mfa_enabled:
         return TokenResponse(mfa_required=True, mfa_token=create_mfa_token(user.id))
 
+    user.failed_login_count, user.locked_until = 0, None
     return await _issue_session(db, user, request)
+
+
+def _locked(user: User) -> bool:
+    return bool(user.locked_until and user.locked_until > datetime.now(timezone.utc))
+
+
+async def _register_failure(db: AsyncSession, user: User) -> None:
+    """Count a failed credential check; lock the account after MAX_FAILED_LOGINS. Commits (the caller is about to raise)."""
+    user.failed_login_count = (user.failed_login_count or 0) + 1
+    if user.failed_login_count >= settings.MAX_FAILED_LOGINS:
+        user.locked_until = datetime.now(timezone.utc) + timedelta(minutes=settings.LOCKOUT_MINUTES)
+        user.failed_login_count = 0
+    await db.commit()
+
+
+def _too_many() -> HTTPException:
+    return HTTPException(
+        status_code=429, detail="Too many failed attempts; try again later",
+        headers={"Retry-After": str(settings.LOCKOUT_MINUTES * 60)},
+    )
 
 
 def _consume_mfa_code(user: User, code: str) -> bool:
@@ -194,9 +222,13 @@ async def mfa_login(
     user = await db.get(User, UUID(payload.sub))
     if not user or not user.is_active or not user.mfa_enabled:
         raise HTTPException(status_code=401, detail="Invalid MFA session")
+    if _locked(user):
+        raise _too_many()
     if not _consume_mfa_code(user, body.code):
+        await _register_failure(db, user)  # a 6-digit code must not be brute-forceable
         raise HTTPException(status_code=401, detail="Invalid MFA code")
 
+    user.failed_login_count, user.locked_until = 0, None
     return await _issue_session(db, user, request, amr=["pwd", "otp"])
 
 
@@ -248,6 +280,15 @@ async def refresh_token(
     )
     session = session_result.scalar_one_or_none()
     if not session:
+        # A refresh token that was already used/revoked is being replayed: assume theft, end every session.
+        replayed = await db.scalar(select(SessionModel.id).where(
+            SessionModel.user_id == UUID(payload.sub), SessionModel.refresh_token_hash == hash_token(request.refresh_token),
+            SessionModel.revoked_at.isnot(None),
+        ))
+        if replayed:
+            await db.execute(update(SessionModel).where(SessionModel.user_id == UUID(payload.sub), SessionModel.revoked_at.is_(None))
+                             .values(revoked_at=datetime.now(timezone.utc)))
+            await db.commit()
         raise HTTPException(status_code=401, detail="Invalid or revoked refresh token")
 
     user = await db.get(User, session.user_id)
@@ -258,10 +299,19 @@ async def refresh_token(
         select(Role.name).join(UserRole).where(UserRole.user_id == user.id)
     )
     roles = list(roles_result.scalars().all())
-    access_token = create_access_token(user.id, roles=roles)
+
+    # Rotation: every refresh token works once; the replacement starts a new session row.
+    tokens = create_token_pair(user.id, roles=roles, amr=["pwd"])
+    session.revoked_at = datetime.now(timezone.utc)
+    db.add(SessionModel(
+        user_id=user.id, refresh_token_hash=hash_token(tokens.refresh_token), user_agent=session.user_agent,
+        ip_address=session.ip_address, expires_at=session.expires_at,
+    ))
+    await db.commit()
 
     return RefreshTokenResponse(
-        access_token=access_token,
+        access_token=tokens.access_token,
+        refresh_token=tokens.refresh_token,
         expires_in=settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
 
