@@ -27,6 +27,7 @@ import {
 import { api } from '../../api/client';
 import { SnmpPanel } from './SnmpPanel';
 import { ConfigPanel } from './ConfigPanel';
+import { DiscoverModal } from './DiscoverModal';
 import { toast } from '../../stores/toast';
 import type {
   NodeType,
@@ -96,6 +97,7 @@ export default function Topology() {
   const [connectionTargetId, setConnectionTargetId] = useState('');
   const [detailConnection, setDetailConnection] = useState<ConnectionResponse | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [showDiscover, setShowDiscover] = useState(false);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
   const [pathSource, setPathSource] = useState('');
@@ -267,6 +269,10 @@ export default function Topology() {
           <p className="text-dark-600">Visualize and manage your network infrastructure</p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => setShowDiscover(true)}>
+            <Search className="h-4 w-4" />
+            Discover
+          </Button>
           <Button variant="secondary" onClick={() => openCreateConnection()}>
             <Link2 className="h-4 w-4" />
             Add Connection
@@ -514,6 +520,8 @@ export default function Topology() {
           <Pagination currentPage={currentPage} totalPages={totalPages} onPageChange={setPage} />
         </Card>
       )}
+
+      <DiscoverModal isOpen={showDiscover} onClose={() => setShowDiscover(false)} />
 
       {/* Node details */}
       <Modal

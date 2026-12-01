@@ -451,6 +451,34 @@ class ApiClient {
     return response.data;
   }
 
+  async discoverDevices(
+    cidr: string,
+    community: string
+  ): Promise<{
+    scanned: number;
+    responded: number;
+    created: Array<{ ip: string; name: string; vendor: string | null; node_type: string }>;
+    already_known: string[];
+  }> {
+    const response = await this.client.post('/topology/discover', { cidr, snmp: { version: '2c', community } });
+    return response.data;
+  }
+
+  async getIncidents(): Promise<{
+    incidents: Array<{
+      id: string;
+      severity: string;
+      started_at: string;
+      alert_count: number;
+      node_count: number;
+      nodes: Array<{ id: string; name: string }>;
+      root_cause_candidate: { node_id: string; name: string; reason: string } | null;
+    }>;
+  }> {
+    const response = await this.client.get('/monitoring/incidents');
+    return response.data;
+  }
+
   async deleteNode(nodeId: UUID): Promise<void> {
     await this.client.delete(`/topology/nodes/${nodeId}`);
   }
