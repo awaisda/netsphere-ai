@@ -22,17 +22,16 @@ async def _node(client, admin, name):
     return response.json()
 
 
-async def test_tools_respect_permissions():
+async def test_tools_respect_permissions(client):
     from app.core.database import db_manager
     from app.models import User
     from app.services.ai_assistant import allowed_specs, execute_tool
     from app.core.permissions import load_permissions
     from sqlalchemy import select
 
+    await _viewer(client)  # registers 'aiviewer' (idempotent for later tests)
     async with db_manager.session() as db:
-        viewer = (await db.execute(select(User).where(User.username == "viewer1"))).scalars().first()
-        if viewer is None:
-            pytest.skip("viewer1 is created by test_api_flows")
+        viewer = (await db.execute(select(User).where(User.username == "aiviewer"))).scalars().one()
         permissions = await load_permissions(db, viewer)
         names = {spec.name for spec in allowed_specs(permissions)}
         assert "get_topology_summary" in names and "run_diagnostic" not in names and "set_node_status" not in names

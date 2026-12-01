@@ -35,7 +35,7 @@ def test_wrap_untrusted_sanitises():
     assert data["out"].endswith("[truncated]") and len(data["out"]) < MAX_STRING_CHARS + 20
 
 
-async def test_target_ip_option_injection_rejected():
+async def test_target_ip_option_injection_rejected(client, admin):
     from app.core.database import db_manager
     from app.models import User
     from app.services.ai_assistant import execute_tool

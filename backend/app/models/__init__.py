@@ -1268,3 +1268,31 @@ class NetworkImpairment(Base):
         Index("ix_network_impairments_topology", "topology_id"),
         Index("ix_network_impairments_active", "topology_id", "active"),
     )
+
+
+# Foreign keys that are filtered/joined on but had no index (P0-11).
+# Kept as a list so the migration and a regression test can reference the same set.
+UNINDEXED_FOREIGN_KEYS = [
+    ("alert_rules", "created_by"),
+    ("automation_jobs", "created_by"),
+    ("cloud_providers", "created_by"),
+    ("detection_rules", "created_by"),
+    ("ip_networks", "created_by"),
+    ("network_nodes", "created_by"),
+    ("security_alerts", "resolved_by"),
+    ("user_roles", "role_id"),
+    ("user_roles", "assigned_by"),
+    ("ai_pending_actions", "requested_by"),
+    ("ai_pending_actions", "resolved_by"),
+    ("alerts", "rule_id"),
+    ("alerts", "acknowledged_by"),
+    ("automation_runs", "approved_by"),
+    ("diagnostic_runs", "target_node_id"),
+    ("diagnostic_runs", "source_node_id"),
+    ("subnets", "created_by"),
+    ("approval_requests", "requested_by"),
+    ("ip_addresses", "allocated_by"),
+    ("ip_reservations", "reserved_by"),
+]
+for _table, _column in UNINDEXED_FOREIGN_KEYS:
+    Index(f"ix_{_table}_{_column}", Base.metadata.tables[_table].c[_column])

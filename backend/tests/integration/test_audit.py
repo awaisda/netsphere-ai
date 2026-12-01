@@ -59,7 +59,7 @@ async def test_audit_read_requires_permission(client, admin):
     assert (await client.get("/audit/logs", headers=admin)).status_code == 200
 
 
-async def test_audit_log_is_append_only():
+async def test_audit_log_is_append_only(client):
     from app.core.audit import APPEND_ONLY_SQL
     from app.core.database import db_manager
     from app.models import AuditLog
