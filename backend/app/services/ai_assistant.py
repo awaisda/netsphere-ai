@@ -1054,6 +1054,9 @@ class ActionError(Exception):
         self.status_code = status_code
 
 
+SELF_APPROVAL_KEY = "allow_self_approval"
+
+
 async def resolve_action(
     db: AsyncSession, action_id: UUID, user: Any, *, approve: bool, reason: Optional[str] = None
 ) -> Any:
@@ -1073,9 +1076,19 @@ async def resolve_action(
         raise ActionError(f"Permission denied: {spec.permission[0]}.{spec.permission[1]} is required", 403)
 
     if approve and action.requested_by is not None and action.requested_by == user.id:
-        # Four-eyes: whoever asked for the change (in chat or through their MCP key)
-        # cannot also be the one who approves it.
-        raise ActionError("You requested this action; a different MFA-verified user must approve it.", 403)
+        # Four-eyes by default. An organisation may opt in to self-approval, but only for changes the
+        # human asked for in chat: never for MCP/API proposals. The route already demands a fresh-MFA session.
+        from app.models import OrgSetting
+
+        setting = await db.get(OrgSetting, SELF_APPROVAL_KEY)
+        if not (setting and setting.value.get("enabled") is True and action.source == "chat"):
+            raise ActionError("You requested this action; a different MFA-verified user must approve it.", 403)
+        from app.models import AuditLog
+
+        db.add(AuditLog(
+            user_id=user.id, action="ai.self_approved", resource_type="ai_action", resource_id=action.id,
+            new_values={"self_approved": True, "tool": action.tool_name, "summary": action.summary}, status="success",
+        ))
 
     now = datetime.now(timezone.utc)
     action.resolved_by = user.id

@@ -250,6 +250,17 @@ class AuditActionEnum(str, enum.Enum):
 # USERS & AUTHENTICATION
 # ============================================================================
 
+class OrgSetting(Base):
+    """Installation-wide switches (key -> JSON value)."""
+
+    __tablename__ = "org_settings"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    updated_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class Tenant(Base):
     """A customer of the MSP running this installation."""
 

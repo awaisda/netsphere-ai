@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
-from app.api.deps import get_current_active_user, get_db, require_fresh_mfa_session, require_human_session
+from app.api.deps import get_current_superuser, get_current_active_user, get_db, require_fresh_mfa_session, require_human_session
 import logging
 
 from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError, ServiceUnavailableError
@@ -22,7 +22,7 @@ from app.schemas import (
     ConversationCreate, ConversationResponse, ConversationDetailResponse, ConversationListResponse,
     MessageCreate, MessageResponse,
     AIToolResponse, AIToolListResponse,
-    AIPendingActionResponse, ActionDecision,
+    AIPendingActionResponse, ActionDecision, SelfApprovalSetting,
 )
 
 router = APIRouter(prefix="/ai", tags=["AI Assistant"])
@@ -185,6 +185,38 @@ async def _decide(action_id: UUID, approve: bool, reason: Optional[str], user, d
 
         await dispatch_task(execute_automation_run, start_run, local_runner=execute_run_in_new_session)
     return action
+
+
+@router.get("/settings/self-approval")
+async def get_self_approval(current_user = Depends(get_current_superuser), db: AsyncSession = Depends(get_db)):
+    from app.models import OrgSetting
+    from app.services.ai_assistant import SELF_APPROVAL_KEY
+
+    setting = await db.get(OrgSetting, SELF_APPROVAL_KEY)
+    return {"enabled": bool(setting and setting.value.get("enabled") is True)}
+
+
+@router.put("/settings/self-approval")
+async def set_self_approval(
+    body: SelfApprovalSetting,
+    current_user = Depends(require_fresh_mfa_session),
+    db: AsyncSession = Depends(get_db),
+):
+    """Opt in/out of self-approval for chat-originated actions (off by default; staff + fresh MFA only)."""
+    from datetime import datetime, timezone
+
+    from app.models import OrgSetting
+    from app.services.ai_assistant import SELF_APPROVAL_KEY
+
+    if not current_user.is_superuser or current_user.tenant_id is not None:
+        raise ForbiddenError("Only platform administrators can change this setting")
+    setting = await db.get(OrgSetting, SELF_APPROVAL_KEY)
+    if setting is None:
+        setting = OrgSetting(key=SELF_APPROVAL_KEY, value={})
+        db.add(setting)
+    setting.value, setting.updated_by, setting.updated_at = {"enabled": body.enabled}, current_user.id, datetime.now(timezone.utc)
+    await db.commit()
+    return {"enabled": body.enabled}
 
 
 @router.post("/actions/{action_id}/approve", response_model=AIPendingActionResponse)

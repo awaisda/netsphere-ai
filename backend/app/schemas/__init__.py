@@ -889,6 +889,10 @@ class AIPendingActionResponse(BaseSchema):
     resolved_at: Optional[datetime] = None
 
 
+class SelfApprovalSetting(BaseModel):
+    enabled: bool
+
+
 class ActionDecision(BaseModel):
     reason: Optional[str] = Field(default=None, max_length=500)
 
