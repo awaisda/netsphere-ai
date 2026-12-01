@@ -148,3 +148,34 @@ async def test_scheduled_poll_isolates_failures_and_alert_rules_see_the_data(cli
     assert await poll_all_nodes(client=Exploding()) >= 2
     async with db_manager.session() as db:
         assert (await db.get(NetworkNode, node_json["id"])).metadata_["sys_name"] == "r1"
+
+
+async def test_poll_to_alert_pipeline(client, admin):
+    """Polled CPU 40% -> rule 'cpu > 35' fires for that node only; rule 'cpu > 90' does not; recovery resolves."""
+    from app.core.database import db_manager
+    from app.models import Alert, AlertStatusEnum, NetworkNode
+    from app.services.polling import poll_node, set_snmp_config
+    from app.tasks.monitoring import _evaluate_alert_rules_async
+
+    node_json = await _node(client, admin, "snmp-alert", "10.20.30.46")
+    other = await _node(client, admin, "snmp-quiet", "10.20.30.47")
+    async with db_manager.session() as db:
+        node = await db.get(NetworkNode, node_json["id"])
+        set_snmp_config(node, {"version": "2c", "community": COMMUNITY})
+        await poll_node(db, node, FakeAgent())
+    hot = await client.post("/monitoring/rules", json={"name": "cpu-hot", "metric_name": "cpu_usage_percent", "condition": "gt", "threshold": 35, "duration_seconds": 300, "severity": "warning"}, headers=admin)
+    cold = await client.post("/monitoring/rules", json={"name": "cpu-melt", "metric_name": "cpu_usage_percent", "condition": "gt", "threshold": 90, "duration_seconds": 300, "severity": "critical"}, headers=admin)
+    assert hot.status_code == 201 and cold.status_code == 201, (hot.text, cold.text)
+
+    await _evaluate_alert_rules_async()
+    async with db_manager.session() as db:
+        alerts = (await db.execute(select(Alert).where(Alert.node_id == node_json["id"]))).scalars().all()
+        assert [(a.metric_name, a.status, a.current_value) for a in alerts] == [("cpu_usage_percent", AlertStatusEnum.FIRING, 40.0)]
+        assert not (await db.execute(select(Alert).where(Alert.node_id == other["id"]))).scalars().all()
+
+    patched = await client.patch(f"/monitoring/rules/{hot.json()['id']}", json={"threshold": 80}, headers=admin)
+    assert patched.status_code == 200, patched.text
+    await _evaluate_alert_rules_async()
+    async with db_manager.session() as db:
+        alert = (await db.execute(select(Alert).where(Alert.node_id == node_json["id"]))).scalars().one()
+        assert alert.status == AlertStatusEnum.RESOLVED

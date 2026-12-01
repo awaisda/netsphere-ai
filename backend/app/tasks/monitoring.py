@@ -58,20 +58,17 @@ async def _evaluate_rule(db: AsyncSession, rule: AlertRule):
     if not metrics:
         return
     
-    # Check condition against threshold
-    firing_nodes = set()
-    
+    # Latest sample per node (metrics are newest-first); only that decides firing.
+    latest = {}
     for metric in metrics:
+        latest.setdefault(metric.node_id, metric)
+    firing_nodes = set()
+    for node_id, metric in latest.items():
         value = float(metric.value) if metric.value is not None else 0
-        should_fire = _check_condition(value, rule.condition, rule.threshold)
-        
-        if should_fire:
-            firing_nodes.add(metric.node_id)
-    
-    # Create or update alerts
-    for node_id in firing_nodes:
-        await _create_or_update_alert(db, rule, node_id, metrics[0].value)
-    
+        if _check_condition(value, rule.condition, rule.threshold):
+            firing_nodes.add(node_id)
+            await _create_or_update_alert(db, rule, node_id, value)
+
     # Resolve alerts for nodes that are no longer firing
     active_alerts = await db.execute(
         select(Alert).where(

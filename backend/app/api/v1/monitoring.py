@@ -14,6 +14,7 @@ from app.schemas import (
     AlertListResponse,
     AlertResponse,
     AlertRuleCreate,
+    AlertRuleUpdate,
     AlertRuleListResponse,
     AlertRuleResponse,
     MetricDefinitionListResponse,
@@ -163,7 +164,7 @@ async def create_alert_rule(
 @router.patch("/rules/{rule_id}", response_model=AlertRuleResponse)
 async def update_alert_rule(
     rule_id: UUID,
-    rule_data: AlertRuleCreate,
+    rule_data: AlertRuleUpdate,
     current_user=Depends(require_permission("monitoring", "write")),
     db: AsyncSession = Depends(get_db),
 ):

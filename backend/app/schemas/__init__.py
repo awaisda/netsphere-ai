@@ -548,6 +548,21 @@ class AlertRuleCreate(BaseModel):
     annotations: Dict[str, Any] = Field(default_factory=dict)
 
 
+class AlertRuleUpdate(BaseModel):
+    """All fields optional: PATCH changes only what is sent."""
+
+    name: Optional[str] = Field(default=None, max_length=200)
+    description: Optional[str] = None
+    metric_name: Optional[str] = None
+    condition: Optional[Literal["gt", "lt", "gte", "lte", "eq", "neq"]] = None
+    threshold: Optional[float] = None
+    duration_seconds: Optional[int] = Field(default=None, ge=1)
+    severity: Optional[Literal["info", "warning", "critical"]] = None
+    labels: Optional[Dict[str, Any]] = None
+    annotations: Optional[Dict[str, Any]] = None
+    is_enabled: Optional[bool] = None
+
+
 class AlertRuleResponse(BaseSchema):
     id: UUID
     name: str
