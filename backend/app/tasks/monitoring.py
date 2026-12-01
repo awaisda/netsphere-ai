@@ -36,6 +36,9 @@ async def _evaluate_alert_rules_async():
                 logger.exception(f"Error evaluating rule {rule.name}: {e}")
         
         await db.commit()
+        from app.services.alerting import flush_new_alerts
+
+        await flush_new_alerts(db)
 
 
 async def _evaluate_rule(db: AsyncSession, rule: AlertRule):
@@ -119,6 +122,8 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
     else:
         # Create new alert
         node = await db.get(NetworkNode, node_id)
+        from app.services.alerting import raise_alert
+
         alert = Alert(
             rule_id=rule.id,
             node_id=node_id,
@@ -131,7 +136,7 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
             annotations={**rule.annotations, "rule_name": rule.name, "node_name": node.name if node else "Unknown"},
             starts_at=datetime.now(timezone.utc),
         )
-        db.add(alert)
+        await raise_alert(db, alert)
 
 
 @shared_task
@@ -143,8 +148,13 @@ def detect_anomalies():
 async def _detect_anomalies_async():
     from app.services.anomaly import scan_anomalies
 
+    from app.services.alerting import flush_new_alerts
+
     async with db_manager.session() as db:
-        return await scan_anomalies(db)
+        summary = await scan_anomalies(db)
+        await db.commit()
+        await flush_new_alerts(db)
+        return summary
 
 
 @shared_task

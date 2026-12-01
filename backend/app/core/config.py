@@ -105,6 +105,7 @@ class Settings(BaseSettings):
     AI_SYSTEM_PROMPT_FILE: str = "./prompts/system_prompt.txt"
     AI_TOOL_MAX_ITERATIONS: int = 6
     MCP_ENABLED: bool = True
+    WEBHOOK_ALLOW_PRIVATE: bool = False  # allow notification targets on private networks (internal Mattermost etc.)
     OIDC_ENABLED: bool = False
     OIDC_ISSUER: str = ""  # e.g. https://login.example.com/realms/msp
     OIDC_CLIENT_ID: str = ""

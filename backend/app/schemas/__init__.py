@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Literal, Generic, TypeVar
 from uuid import UUID
 from enum import Enum
@@ -888,6 +888,34 @@ class AIPendingActionResponse(BaseSchema):
     created_at: datetime
     expires_at: Optional[datetime] = None
     resolved_at: Optional[datetime] = None
+
+
+class ChannelCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    kind: Literal["webhook", "slack"] = "webhook"
+    url: str = Field(min_length=8, max_length=2000)
+    min_severity: Literal["info", "warning", "critical"] = "warning"
+
+
+class ChannelUpdate(BaseModel):
+    url: Optional[str] = Field(default=None, min_length=8, max_length=2000)
+    min_severity: Optional[Literal["info", "warning", "critical"]] = None
+    is_enabled: Optional[bool] = None
+
+
+class MaintenanceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    node_id: Optional[UUID] = None  # null = the whole installation
+    starts_at: datetime
+    ends_at: datetime
+
+    @model_validator(mode="after")
+    def _ordered(self):
+        if self.ends_at <= self.starts_at:
+            raise ValueError("ends_at must be after starts_at")
+        if self.ends_at - self.starts_at > timedelta(days=30):
+            raise ValueError("a maintenance window can last at most 30 days")
+        return self
 
 
 class SelfApprovalSetting(BaseModel):

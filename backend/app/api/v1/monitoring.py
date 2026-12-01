@@ -7,10 +7,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user, get_db, require_permission
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, ValidationError
 from app.core.websocket import broadcast_event
 from app.models import Alert, AlertStatusEnum, AlertRule, DeviceMetric, MetricDefinition, NetworkNode
 from app.schemas import (
+    ChannelCreate, ChannelUpdate, MaintenanceCreate,
     AlertListResponse,
     AlertResponse,
     AlertRuleCreate,
@@ -123,6 +124,133 @@ async def list_syslog(
         ],
         "total": total, "page": page, "page_size": page_size,
     }
+
+
+def _channel_json(channel) -> dict:
+    return {"id": str(channel.id), "name": channel.name, "kind": channel.kind, "host": channel.host,
+            "min_severity": channel.min_severity, "is_enabled": channel.is_enabled}  # never the URL
+
+
+async def _checked_host(url: str) -> str:
+    from urllib.parse import urlparse
+
+    from app.services.alerting import UnsafeUrl, assert_safe_url
+
+    try:
+        await assert_safe_url(url)
+    except UnsafeUrl as exc:
+        raise ValidationError(str(exc))
+    return urlparse(url).hostname or ""
+
+
+@router.get("/channels")
+async def list_channels(current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.models import NotificationChannel
+
+    rows = (await db.execute(select(NotificationChannel).order_by(NotificationChannel.name))).scalars().all()
+    return {"channels": [_channel_json(c) for c in rows]}
+
+
+@router.post("/channels", status_code=status.HTTP_201_CREATED)
+async def create_channel(data: ChannelCreate, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    """Add a webhook/Slack destination for new alerts. The URL is encrypted and never shown again."""
+    from app.core.crypto import encrypt
+    from app.core.exceptions import ConflictError
+    from app.models import NotificationChannel
+
+    if (await db.execute(select(NotificationChannel).where(NotificationChannel.name == data.name))).scalar_one_or_none():
+        raise ConflictError("A channel with this name already exists")
+    channel = NotificationChannel(name=data.name, kind=data.kind, url_encrypted=encrypt(data.url), host=await _checked_host(data.url), min_severity=data.min_severity)
+    db.add(channel)
+    await db.commit()
+    return _channel_json(channel)
+
+
+@router.patch("/channels/{channel_id}")
+async def update_channel(channel_id: UUID, data: ChannelUpdate, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.core.crypto import encrypt
+    from app.models import NotificationChannel
+
+    channel = await db.get(NotificationChannel, channel_id)
+    if channel is None:
+        raise NotFoundError("Channel", str(channel_id))
+    if data.url is not None:
+        channel.host, channel.url_encrypted = await _checked_host(data.url), encrypt(data.url)
+    if data.min_severity is not None:
+        channel.min_severity = data.min_severity
+    if data.is_enabled is not None:
+        channel.is_enabled = data.is_enabled
+    await db.commit()
+    return _channel_json(channel)
+
+
+@router.delete("/channels/{channel_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_channel(channel_id: UUID, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.models import NotificationChannel
+
+    channel = await db.get(NotificationChannel, channel_id)
+    if channel is None:
+        raise NotFoundError("Channel", str(channel_id))
+    await db.delete(channel)
+    await db.commit()
+
+
+@router.post("/channels/{channel_id}/test")
+async def test_channel(channel_id: UUID, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    """Send a clearly labelled test message so the owner can confirm the destination works."""
+    import httpx
+
+    from app.models import NotificationChannel
+    from app.services.alerting import _deliver
+
+    channel = await db.get(NotificationChannel, channel_id)
+    if channel is None:
+        raise NotFoundError("Channel", str(channel_id))
+    body = {"text": ":white_check_mark: NetSphere AI test notification"} if channel.kind == "slack" else {"source": "netsphere", "event": "test"}
+    error = await _deliver(channel, body, httpx.AsyncClient)
+    return {"ok": error is None, "error": error}
+
+
+@router.get("/notifications/log")
+async def notification_log(limit: int = Query(50, ge=1, le=200), current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.models import NotificationLog
+
+    rows = (await db.execute(select(NotificationLog).order_by(NotificationLog.id.desc()).limit(limit))).scalars().all()
+    return {"items": [{"id": r.id, "channel_id": str(r.channel_id), "alert_id": str(r.alert_id) if r.alert_id else None,
+                       "status": r.status, "error": r.error, "created_at": r.created_at} for r in rows]}
+
+
+@router.get("/maintenance")
+async def list_maintenance(current_user=Depends(require_permission("monitoring", "read")), db: AsyncSession = Depends(get_db)):
+    from app.models import MaintenanceWindow
+
+    rows = (await db.execute(select(MaintenanceWindow).order_by(MaintenanceWindow.starts_at.desc()).limit(200))).scalars().all()
+    return {"windows": [{"id": str(w.id), "name": w.name, "node_id": str(w.node_id) if w.node_id else None,
+                         "starts_at": w.starts_at, "ends_at": w.ends_at} for w in rows]}
+
+
+@router.post("/maintenance", status_code=status.HTTP_201_CREATED)
+async def create_maintenance(data: MaintenanceCreate, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    """Suppress alerts for one node (or everything) during planned work."""
+    from app.models import MaintenanceWindow
+
+    if data.node_id and not await db.get(NetworkNode, data.node_id):
+        raise NotFoundError("Node", str(data.node_id))
+    window = MaintenanceWindow(name=data.name, node_id=data.node_id, starts_at=data.starts_at, ends_at=data.ends_at, created_by=current_user.id)
+    db.add(window)
+    await db.commit()
+    return {"id": str(window.id), "name": window.name, "node_id": str(window.node_id) if window.node_id else None}
+
+
+@router.delete("/maintenance/{window_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_maintenance(window_id: UUID, current_user=Depends(require_permission("monitoring", "write")), db: AsyncSession = Depends(get_db)):
+    from app.models import MaintenanceWindow
+
+    window = await db.get(MaintenanceWindow, window_id)
+    if window is None:
+        raise NotFoundError("Maintenance window", str(window_id))
+    await db.delete(window)
+    await db.commit()
 
 
 @router.get("/incidents")

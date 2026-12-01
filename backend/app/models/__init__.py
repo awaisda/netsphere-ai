@@ -250,6 +250,47 @@ class AuditActionEnum(str, enum.Enum):
 # USERS & AUTHENTICATION
 # ============================================================================
 
+class NotificationChannel(Base):
+    """Where new alerts are sent. The URL is a secret (webhooks grant posting rights) and is stored encrypted."""
+
+    __tablename__ = "notification_channels"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # webhook | slack
+    url_encrypted: Mapped[str] = mapped_column(Text, nullable=False)
+    host: Mapped[str] = mapped_column(String(255), nullable=False)  # shown in the UI instead of the secret URL
+    min_severity: Mapped[str] = mapped_column(String(20), default="warning", nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class NotificationLog(Base):
+    __tablename__ = "notification_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    channel_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("notification_channels.id", ondelete="CASCADE"), nullable=False, index=True)
+    alert_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    error: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class MaintenanceWindow(Base):
+    """Planned work: alerts for the node (or everything, when node_id is null) are suppressed meanwhile."""
+
+    __tablename__ = "maintenance_windows"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    node_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("network_nodes.id", ondelete="CASCADE"), nullable=True, index=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+
+    __table_args__ = (Index("ix_maintenance_windows_span", "starts_at", "ends_at"),)
+
+
 class OrgSetting(Base):
     """Installation-wide switches (key -> JSON value)."""
 

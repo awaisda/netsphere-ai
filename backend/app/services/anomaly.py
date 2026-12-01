@@ -65,14 +65,16 @@ async def scan_anomalies(db: AsyncSession, now: Optional[datetime] = None, hours
         anomalous = abs(stats["z"]) >= Z_THRESHOLD
         existing = open_alerts.get(key)
         if anomalous and existing is None:
-            db.add(Alert(
+            from app.services.alerting import raise_alert
+
+            raised = await raise_alert(db, Alert(
                 node_id=node_id, metric_name=name, current_value=stats["latest"], threshold=round(stats["mean"] + Z_THRESHOLD * stats["std"], 2),
                 severity=AlertSeverityEnum.WARNING, status=AlertStatusEnum.FIRING, starts_at=now,
                 labels={"source": "anomaly", **({"interface": interface} if interface else {})},
                 annotations={"rule_name": f"Anomaly: {name}", "baseline": round(stats["mean"], 2), "z_score": round(stats["z"], 1),
                              "explanation": f"{name} is {stats['latest']:.1f}, usually about {stats['mean']:.1f} (z={stats['z']:.1f})"},
             ))
-            created += 1
+            created += int(raised)
         elif not anomalous and existing is not None:
             existing.status, existing.resolved_at = AlertStatusEnum.RESOLVED, now
             resolved += 1
