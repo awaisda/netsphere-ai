@@ -96,7 +96,7 @@ async def test_backup_failures_are_reported_not_stored(client, admin):
     from app.models import NetworkNode
     from app.services.config_backup import backup_node
 
-    unsupported = await _device(client, admin, "cfg-juniper", "10.30.0.3", vendor="Juniper")
+    unsupported = await _device(client, admin, "cfg-netgear", "10.30.0.3", vendor="Netgear")
     no_creds = (await client.post("/topology", json={"name": "cfg-nocred", "node_type": "router", "vendor": "Cisco", "management_ip": "10.30.0.4"}, headers=admin)).json()["id"]
     for node_id, expected in ((unsupported, "No backup driver"), (no_creds, "not configured")):
         response = await client.post(f"/topology/nodes/{node_id}/backup", headers=admin)
