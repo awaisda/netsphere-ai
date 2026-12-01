@@ -28,6 +28,7 @@ interface AuthState {
   logout: () => Promise<void>;
   refreshAccessToken: () => Promise<void>;
   fetchMe: () => Promise<void>;
+  loginWithTokens: (accessToken: string, refreshToken: string) => Promise<void>;
   fetchRolesAndPermissions: () => Promise<void>;
   clearError: () => void;
   hasPermission: (resource: string, action: string) => boolean;
@@ -132,12 +133,15 @@ export const useAuthStore = create<AuthState>()(
         try {
           const tokens = await api.refreshToken(refreshToken);
           localStorage.setItem('access_token', tokens.access_token);
-          set({ accessToken: tokens.access_token });
+          if (tokens.refresh_token) localStorage.setItem('refresh_token', tokens.refresh_token); // rotated
+          set({ accessToken: tokens.access_token, ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {}) });
         } catch {
           await get().logout();
           throw new Error('Token refresh failed');
         }
       },
+
+      loginWithTokens: (accessToken: string, refreshToken: string) => storeTokens(accessToken, refreshToken),
 
       fetchMe: async () => {
         try {
@@ -189,6 +193,6 @@ export const useAuthStore = create<AuthState>()(
 );
 
 export const useAuth = () => {
-  const { user, isAuthenticated, isLoading, error, login, completeMFALogin, register, logout, hasPermission, hasRole, clearError } = useAuthStore();
-  return { user, isAuthenticated, isLoading, error, login, completeMFALogin, register, logout, hasPermission, hasRole, clearError };
+  const { user, isAuthenticated, isLoading, error, login, loginWithTokens, completeMFALogin, register, logout, hasPermission, hasRole, clearError } = useAuthStore();
+  return { user, isAuthenticated, isLoading, error, login, loginWithTokens, completeMFALogin, register, logout, hasPermission, hasRole, clearError };
 };

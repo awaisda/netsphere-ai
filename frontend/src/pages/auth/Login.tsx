@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -7,6 +7,7 @@ import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
 import { Button, Input, Card } from '../../components/ui';
 import { useAuth } from '../../stores/auth';
 import { toast } from '../../stores/toast';
+import { api } from '../../api/client';
 
 const loginSchema = z.object({
   username: z.string().min(1, 'Username or email is required'),
@@ -17,8 +18,22 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
-  const { login, isLoading } = useAuth();
+  const { login, loginWithTokens, isLoading } = useAuth();
   const navigate = useNavigate();
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+
+  useEffect(() => {
+    // Single sign-on returns here with the tokens in the URL fragment (never sent to a server).
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const accessToken = fragment.get('access_token');
+    const refreshToken = fragment.get('refresh_token');
+    if (accessToken && refreshToken) {
+      window.history.replaceState(null, '', window.location.pathname); // drop the tokens from the address bar
+      void loginWithTokens(accessToken, refreshToken).then(() => navigate('/'));
+      return;
+    }
+    api.getSsoEnabled().then(setSsoEnabled).catch(() => setSsoEnabled(false));
+  }, [loginWithTokens, navigate]);
   const {
     register,
     handleSubmit,
@@ -93,6 +108,20 @@ export default function Login() {
             Sign In
           </Button>
         </form>
+
+        {ssoEnabled && (
+          <Button
+            type="button"
+            variant="secondary"
+            className="mt-4 w-full"
+            size="lg"
+            onClick={() => {
+              window.location.href = '/api/v1/auth/sso/login';
+            }}
+          >
+            Sign in with single sign-on
+          </Button>
+        )}
 
         <div className="mt-6 text-center">
           <p className="text-dark-600">

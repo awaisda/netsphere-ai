@@ -105,6 +105,13 @@ class Settings(BaseSettings):
     AI_SYSTEM_PROMPT_FILE: str = "./prompts/system_prompt.txt"
     AI_TOOL_MAX_ITERATIONS: int = 6
     MCP_ENABLED: bool = True
+    OIDC_ENABLED: bool = False
+    OIDC_ISSUER: str = ""  # e.g. https://login.example.com/realms/msp
+    OIDC_CLIENT_ID: str = ""
+    OIDC_CLIENT_SECRET: str = ""
+    OIDC_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/sso/callback"
+    OIDC_FRONTEND_URL: str = "http://localhost:3000"  # where the browser lands after sign-in
+    OIDC_AUTO_PROVISION: bool = False  # create a viewer account for unknown verified e-mails
     ALLOW_SELF_REGISTRATION: bool = False  # accounts are normally created by an admin
     MAX_FAILED_LOGINS: int = 5
     LOCKOUT_MINUTES: int = 15

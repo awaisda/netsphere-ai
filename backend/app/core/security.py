@@ -156,6 +156,22 @@ def decode_token(token: str) -> TokenPayload:
         raise ValueError(f"Invalid token: {str(e)}")
 
 
+def sign_claims(claims: Dict[str, Any]) -> str:
+    return _sign(claims)
+
+
+def decode_claims(token: str) -> Dict[str, Any]:
+    """Verify one of our own signed tokens and return all its claims (including custom ones)."""
+    public_key = settings.get_jwt_public_key()
+    key, algorithms = (public_key, [settings.JWT_ALGORITHM]) if public_key else (settings.JWT_SECRET_KEY, ["HS256"])
+    try:
+        return jwt.decode(token, key, algorithms=algorithms, audience=JWT_AUDIENCE, options={"require": ["exp", "iat", "sub", "aud"]})
+    except jwt.ExpiredSignatureError:
+        raise ValueError("Token has expired")
+    except jwt.PyJWTError as exc:
+        raise ValueError("Invalid token") from exc
+
+
 def create_mfa_token(subject: UUID) -> str:
     """Short-lived token proving the password step passed; only valid at /auth/mfa/login."""
     now = datetime.now(timezone.utc)

@@ -479,6 +479,11 @@ class ApiClient {
     return response.data;
   }
 
+  async getSsoEnabled(): Promise<boolean> {
+    const response = await this.client.get<{ enabled: boolean }>('/auth/sso/config');
+    return response.data.enabled;
+  }
+
   async deleteNode(nodeId: UUID): Promise<void> {
     await this.client.delete(`/topology/nodes/${nodeId}`);
   }

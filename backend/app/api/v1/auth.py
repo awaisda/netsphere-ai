@@ -1,10 +1,12 @@
+import secrets
+from urllib.parse import urlencode
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, status, Response
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, delete, update
+from sqlalchemy import select, delete, update, func
 from app.api.deps import (
     get_current_user,
     get_current_active_user,
@@ -189,6 +191,53 @@ def _too_many() -> HTTPException:
         status_code=429, detail="Too many failed attempts; try again later",
         headers={"Retry-After": str(settings.LOCKOUT_MINUTES * 60)},
     )
+
+
+@router.get("/sso/config")
+async def sso_config():
+    return {"enabled": settings.OIDC_ENABLED}
+
+
+@router.get("/sso/login")
+async def sso_login():
+    """Start single sign-on: redirect the browser to the identity provider."""
+    from fastapi.responses import RedirectResponse
+
+    from app.services.oidc import SsoError, login_url
+
+    try:
+        return RedirectResponse(await login_url(), status_code=302)
+    except SsoError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/sso/callback")
+async def sso_callback(request: Request, code: str, state: str, db: AsyncSession = Depends(get_db)):
+    """The IdP redirects here. Tokens go back to the SPA in the URL *fragment* (never sent to servers or logged)."""
+    from fastapi.responses import RedirectResponse
+
+    from app.services.oidc import SsoError, verified_email
+
+    try:
+        email = await verified_email(code, state)
+    except SsoError as exc:
+        request.state.audit_detail = {"sso_error": str(exc)[:200]}
+        raise HTTPException(status_code=401, detail=str(exc))
+    user = (await db.execute(select(User).where(func.lower(User.email) == email))).scalar_one_or_none()
+    if user is None and settings.OIDC_AUTO_PROVISION:
+        local = email.split("@")[0][:40]
+        user = User(email=email, username=f"{local}-{secrets.token_hex(3)}", password_hash=get_password_hash(secrets.token_urlsafe(32)))
+        db.add(user)
+        await db.flush()
+        viewer = (await db.execute(select(Role).where(Role.name == "viewer"))).scalar_one_or_none()
+        if viewer:
+            db.add(UserRole(user_id=user.id, role_id=viewer.id))
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=403, detail="No active NetSphere account for this identity")
+    # An SSO session is not an MFA session: approvals still need an in-app step-up (amr has no "otp").
+    tokens = await _issue_session(db, user, request, amr=["sso"])
+    fragment = urlencode({"access_token": tokens.access_token, "refresh_token": tokens.refresh_token})
+    return RedirectResponse(f"{settings.OIDC_FRONTEND_URL.rstrip('/')}/login#{fragment}", status_code=302)
 
 
 def _consume_mfa_code(user: User, code: str) -> bool:
