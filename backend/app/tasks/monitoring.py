@@ -135,6 +135,19 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
 
 
 @shared_task
+def detect_anomalies():
+    """Statistical anomaly scan over recent metrics (beat: every 5 minutes)."""
+    return run_async(_detect_anomalies_async())
+
+
+async def _detect_anomalies_async():
+    from app.services.anomaly import scan_anomalies
+
+    async with db_manager.session() as db:
+        return await scan_anomalies(db)
+
+
+@shared_task
 def cleanup_old_alerts(days: int = 30):
     """Clean up old resolved alerts."""
     run_async(_cleanup_old_alerts_async(days))

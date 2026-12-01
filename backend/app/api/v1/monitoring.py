@@ -125,6 +125,18 @@ async def list_syslog(
     }
 
 
+@router.get("/incidents")
+async def list_incidents(
+    window_minutes: int = Query(120, ge=5, le=1440),
+    current_user=Depends(require_permission("monitoring", "read")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Open alerts grouped into incidents by topology adjacency, with a suggested root cause."""
+    from app.services.correlation import open_incidents
+
+    return {"incidents": await open_incidents(db, window_minutes)}
+
+
 @router.get("/alerts", response_model=PaginatedResponse[AlertResponse])
 async def list_alerts(
     page: int = Query(1, ge=1),

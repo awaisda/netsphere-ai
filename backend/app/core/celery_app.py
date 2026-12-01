@@ -40,6 +40,10 @@ celery_app.conf.update(
             "task": "app.tasks.config_backup.backup_all_configs",
             "schedule": 86400.0,
         },
+        "detect-anomalies": {
+            "task": "app.tasks.monitoring.detect_anomalies",
+            "schedule": 300.0,
+        },
         "poll-snmp-devices": {
             "task": "app.tasks.polling.poll_snmp_devices",
             "schedule": 60.0,
