@@ -326,6 +326,11 @@ class SshConfigIn(BaseModel):
         return self
 
 
+class DiscoverRequest(BaseModel):
+    cidr: str = Field(max_length=50)
+    snmp: SnmpConfigIn
+
+
 class SnmpStatusResponse(BaseModel):
     configured: bool
     version: Optional[str] = None
