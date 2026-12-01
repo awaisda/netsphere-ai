@@ -6,7 +6,9 @@ the same tools, so the feature remains usable in development.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -335,6 +337,12 @@ async def _tool_run_diagnostic(
     checks: Optional[List[str]] = None,
     **_: Any,
 ) -> Dict[str, Any]:
+    if target_ip:
+        try:
+            # Reject anything that isn't a literal IP (e.g. "-f" would become a ping option).
+            target_ip = str(ipaddress.ip_address(str(target_ip).strip()))
+        except ValueError:
+            return {"error": f"target_ip must be an IP address, got {str(target_ip)[:40]!r}"}
     node = await _resolve_node(db, target_node or target_node_id)
     if not target_ip and node is None:
         return {"error": "Provide target_ip or target_node"}
@@ -778,6 +786,32 @@ TOOL_SPECS: Dict[str, ToolSpec] = {
 }
 
 
+_CONTROL_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+MAX_STRING_CHARS = 2000
+MAX_TOOL_RESULT_CHARS = 20000
+
+
+def _sanitize(value: Any) -> Any:
+    """Strip control/bidi characters and cap string lengths in device-derived data."""
+    if isinstance(value, str):
+        cleaned = _CONTROL_CHARS.sub("", value)
+        return cleaned if len(cleaned) <= MAX_STRING_CHARS else cleaned[:MAX_STRING_CHARS] + "…[truncated]"
+    if isinstance(value, dict):
+        return {str(k)[:200]: _sanitize(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize(v) for v in value]
+    return value
+
+
+def wrap_untrusted(result: Any) -> Dict[str, Any]:
+    """Tool output goes to the LLM only inside an explicit untrusted-data envelope."""
+    data = _sanitize(json.loads(json.dumps(result, default=str)))
+    encoded = json.dumps(data, default=str)
+    if len(encoded) > MAX_TOOL_RESULT_CHARS:
+        data = {"truncated": True, "preview": encoded[:MAX_TOOL_RESULT_CHARS]}
+    return {"untrusted_data": data}
+
+
 def allowed_specs(permissions: Optional[Dict[str, List[str]]] = None) -> List[ToolSpec]:
     """Tools the caller may use; offering others would only produce permission errors."""
     from app.core.permissions import has_permission
@@ -1214,7 +1248,7 @@ async def _local_answer(
     health = re.search(r"\bhealth\s+(?:of\s+|for\s+)?([\w.-]+)", text)
     if maintenance:
         await run("set_node_status", {"node": maintenance.group(1), "status": "maintenance", "reason": "requested in chat"})
-    elif health and health.group(1) not in ("score", "check", "status"):
+    elif health and health.group(1) not in ("score", "check", "status", "overview", "report", "summary"):
         await run("get_node_health", {"node": health.group(1)})
     elif any(word in text for word in ("alert", "firing", "alarm")):
         await run("get_active_alerts", {"limit": 10})
@@ -1434,7 +1468,7 @@ async def send_message(
             tool_message = AIMessage(
                 conversation_id=conversation.id,
                 role=AIMessageRoleEnum.TOOL,
-                content=json.dumps(result, default=str),
+                content=json.dumps(wrap_untrusted(result), default=str),
                 tool_calls=[],
                 tool_results=[{"tool_call_id": call.id, "name": call.name}],
                 model=model,
@@ -1450,7 +1484,7 @@ async def send_message(
                             {
                                 "type": "tool_result",
                                 "tool_use_id": call.id,
-                                "content": json.dumps(result, default=str),
+                                "content": json.dumps(wrap_untrusted(result), default=str),
                             }
                         ],
                     }
@@ -1460,7 +1494,7 @@ async def send_message(
                     {
                         "role": "tool",
                         "tool_call_id": call.id,
-                        "content": json.dumps(result, default=str),
+                        "content": json.dumps(wrap_untrusted(result), default=str),
                     }
                 )
 
