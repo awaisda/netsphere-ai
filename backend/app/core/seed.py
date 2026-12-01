@@ -182,6 +182,30 @@ async def seed_first_superuser(db: AsyncSession) -> None:
     logger.info("Created first superuser %s", settings.FIRST_SUPERUSER_USERNAME)
 
 
+# (name, metric, condition, threshold, duration s, severity): a useful network out of the box
+DEFAULT_ALERT_RULES = [
+    ("Device unreachable", "device_up", "lt", 1, 120, "critical"),
+    ("High CPU", "cpu_usage_percent", "gt", 85, 300, "warning"),
+    ("High memory", "memory_usage_percent", "gt", 90, 300, "warning"),
+    ("Interface saturated", "interface_in_util_percent", "gt", 90, 300, "warning"),
+    ("Interface errors", "interface_errors_per_sec", "gt", 5, 300, "warning"),
+    ("BGP session down", "bgp_peer_up", "lt", 1, 120, "critical"),
+    ("OSPF neighbour down", "ospf_neighbor_full", "lt", 1, 120, "critical"),
+]
+
+
+async def seed_default_alert_rules(db: AsyncSession) -> None:
+    """Only on a fresh install: never re-adds rules an operator deleted or changed."""
+    from app.models import AlertRule
+
+    if not settings.SEED_DEFAULT_ALERT_RULES or (await db.execute(select(AlertRule.id).limit(1))).first():
+        return
+    for name, metric, condition, threshold, duration, severity in DEFAULT_ALERT_RULES:
+        db.add(AlertRule(name=name, metric_name=metric, condition=condition, threshold=threshold,
+                         duration_seconds=duration, severity=severity, description="Starter rule: edit or delete freely."))
+    await db.flush()
+
+
 async def seed_all(db: AsyncSession) -> None:
     from app.services.ai_assistant import ensure_tool_registry
 
@@ -189,4 +213,5 @@ async def seed_all(db: AsyncSession) -> None:
     await seed_diagnostic_checks(db)
     await ensure_tool_registry(db)
     await seed_first_superuser(db)
+    await seed_default_alert_rules(db)
     await db.commit()

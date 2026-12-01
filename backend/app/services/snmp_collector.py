@@ -37,6 +37,8 @@ CISCO_MEM_FREE = "1.3.6.1.4.1.9.9.48.1.1.1.6"
 UCD_CPU_IDLE = "1.3.6.1.4.1.2021.11.11.0"  # net-snmp (Linux, many appliances): ssCpuIdle
 UCD_MEM_TOTAL = "1.3.6.1.4.1.2021.4.5.0"  # kB
 UCD_MEM_AVAIL = "1.3.6.1.4.1.2021.4.6.0"
+BGP_PEER_STATE = "1.3.6.1.2.1.15.3.1.2"  # BGP4-MIB bgpPeerState.<peer ip>: 6 = established
+OSPF_NBR_STATE = "1.3.6.1.2.1.14.10.1.6"  # OSPF-MIB ospfNbrState.<ip>.<ifindex>: 8 = full
 LLDP_REM_SYS_NAME = "1.0.8802.1.1.2.1.4.1.1.9"  # index: timeMark.localPort.remIndex
 LLDP_REM_PORT_ID = "1.0.8802.1.1.2.1.4.1.1.7"
 
@@ -135,6 +137,12 @@ async def poll_device(client: SnmpClient, host: str, config: Dict[str, Any]) -> 
         speed = _number(speeds.get(f"{IF_HIGH_SPEED}.{index}"))
         if speed:
             metrics.append(("interface_speed_mbps", speed, labels))
+    # Routing protocol health: one series per peer/neighbour so a single flapping session is visible and alertable.
+    for oid, state in (await _walk_or_empty(client, host, config, BGP_PEER_STATE)).items():
+        metrics.append(("bgp_peer_up", 1.0 if _number(state) == 6 else 0.0, {"peer": _suffix(oid, BGP_PEER_STATE)}))
+    for oid, state in (await _walk_or_empty(client, host, config, OSPF_NBR_STATE)).items():
+        suffix = _suffix(oid, OSPF_NBR_STATE)
+        metrics.append(("ospf_neighbor_full", 1.0 if _number(state) == 8 else 0.0, {"peer": ".".join(suffix.split(".")[:4])}))
     return PollResult(reachable=True, system=info, metrics=metrics)
 
 

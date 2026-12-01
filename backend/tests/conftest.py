@@ -16,6 +16,7 @@ os.environ.update(
         "APP_ENV": "development",
         "DEBUG": "false",
         "RATE_LIMIT_ENABLED": "false",
+        "SEED_DEFAULT_ALERT_RULES": "false",  # tests create their own rules
         "ALLOW_SELF_REGISTRATION": "true",  # fixtures register users; the default (off) is tested explicitly
         "BCRYPT_ROUNDS": "4",  # fast hashing in tests
         "JWT_ALGORITHM": "HS256",

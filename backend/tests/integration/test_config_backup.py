@@ -39,7 +39,7 @@ async def _device(client, admin, name, ip, vendor="MikroTik"):
 
 def test_drivers_and_normalisation():
     assert driver_for("MikroTik")[0] == "/export" and driver_for("Cisco Systems")[0] == "show running-config"
-    assert driver_for("Juniper") is None and driver_for(None) is None
+    assert driver_for("Netgear") is None and driver_for(None) is None
     assert "by RouterOS" not in normalise(ROUTEROS_V1, driver_for("mikrotik")[1])
     cisco = normalise("Building configuration...\nCurrent configuration : 1234 bytes\n! Last configuration change at 10:00\nhostname r1\n", driver_for("cisco")[1])
     assert cisco == "hostname r1\n"
@@ -133,3 +133,16 @@ async def test_scheduled_backup_isolates_failures_and_configs_need_write_permiss
     assert (await client.get(f"/topology/nodes/{node_id}/configs", headers=viewer)).status_code == 403
     assert (await client.get("/topology/configs/1", headers=viewer)).status_code == 403
     assert (await client.post(f"/topology/nodes/{node_id}/backup", headers=viewer)).status_code == 403
+
+
+def test_more_vendor_drivers_pick_the_right_command_and_ignore_volatile_lines():
+    cases = {
+        "Juniper Networks": ("show configuration | display set", "## Last commit: 2026-01-01 10:00:00 UTC by admin\nset system host-name r1\n", "set system host-name r1\n"),
+        "Arista": ("show running-config", "! Command: show running-config\n! Time: Tue Jan 1 10:00:00 2026\nhostname sw1\n", "hostname sw1\n"),
+        "FortiGate-60F": ("show full-configuration", "#config-version=FGT60F-7.2-FW-build1:opmode=0:vdom=0\nconfig system global\nend\n", "config system global\nend\n"),
+        "Huawei": ("display current-configuration", "!Software Version V200R010\n!Last configuration was updated at 10:00\nsysname r1\n", "sysname r1\n"),
+    }
+    for vendor, (command, raw, expected) in cases.items():
+        driver = driver_for(vendor)
+        assert driver is not None and driver[0] == command, vendor
+        assert normalise(raw, driver[1]) == expected, vendor

@@ -2,6 +2,7 @@
 Monitoring tasks for alert evaluation and metric processing.
 """
 import logging
+from typing import Optional
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
 from celery import shared_task
@@ -61,16 +62,16 @@ async def _evaluate_rule(db: AsyncSession, rule: AlertRule):
     if not metrics:
         return
     
-    # Latest sample per node (metrics are newest-first); only that decides firing.
+    # Latest sample per series = (node, labels such as interface or BGP peer); only that decides firing.
     latest = {}
     for metric in metrics:
-        latest.setdefault(metric.node_id, metric)
-    firing_nodes = set()
-    for node_id, metric in latest.items():
+        latest.setdefault((metric.node_id, _series_key(metric.labels)), metric)
+    firing = set()
+    for (node_id, key), metric in latest.items():
         value = float(metric.value) if metric.value is not None else 0
         if _check_condition(value, rule.condition, rule.threshold):
-            firing_nodes.add(node_id)
-            await _create_or_update_alert(db, rule, node_id, value)
+            firing.add((node_id, key))
+            await _create_or_update_alert(db, rule, node_id, value, dict(key))
 
     # Resolve alerts for nodes that are no longer firing
     active_alerts = await db.execute(
@@ -81,9 +82,14 @@ async def _evaluate_rule(db: AsyncSession, rule: AlertRule):
     )
     
     for alert in active_alerts.scalars().all():
-        if alert.node_id not in firing_nodes:
+        own = {k: v for k, v in (alert.labels or {}).items() if k not in (rule.labels or {})}
+        if (alert.node_id, _series_key(own)) not in firing:
             alert.status = AlertStatusEnum.RESOLVED
             alert.resolved_at = datetime.now(timezone.utc)
+
+
+def _series_key(labels) -> tuple:
+    return tuple(sorted((str(k), str(v)) for k, v in (labels or {}).items()))
 
 
 def _check_condition(value: float, condition: str, threshold: float) -> bool:
@@ -103,14 +109,17 @@ def _check_condition(value: float, condition: str, threshold: float) -> bool:
     return False
 
 
-async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UUID, current_value: float):
+async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UUID, current_value: float, series: Optional[dict] = None):
     """Create new alert or update existing one."""
-    # Check for existing firing alert
+    series = series or {}
+    alert_labels = {**(rule.labels or {}), **series}
+    # Check for existing firing alert for this exact series
     existing = await db.execute(
         select(Alert).where(
             Alert.rule_id == rule.id,
             Alert.node_id == node_id,
-            Alert.status == AlertStatusEnum.FIRING
+            Alert.status == AlertStatusEnum.FIRING,
+            Alert.labels == alert_labels,
         )
     )
     existing = existing.scalar_one_or_none()
@@ -132,8 +141,9 @@ async def _create_or_update_alert(db: AsyncSession, rule: AlertRule, node_id: UU
             threshold=rule.threshold,
             severity=rule.severity,
             status=AlertStatusEnum.FIRING,
-            labels=rule.labels,
-            annotations={**rule.annotations, "rule_name": rule.name, "node_name": node.name if node else "Unknown"},
+            labels=alert_labels,
+            annotations={**rule.annotations, "rule_name": rule.name, "node_name": node.name if node else "Unknown",
+                         **({"series": ", ".join(f"{k}={v}" for k, v in series.items())} if series else {})},
             starts_at=datetime.now(timezone.utc),
         )
         await raise_alert(db, alert)

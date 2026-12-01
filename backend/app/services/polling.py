@@ -32,6 +32,8 @@ METRIC_INFO = {
     "interface_in_util_percent": ("Interface inbound utilisation", "percent", "gauge"),
     "interface_out_util_percent": ("Interface outbound utilisation", "percent", "gauge"),
     "interface_errors_per_sec": ("Interface errors (in+out)", "per second", "gauge"),
+    "bgp_peer_up": ("BGP session established", "bool", "gauge"),
+    "ospf_neighbor_full": ("OSPF neighbour in Full state", "bool", "gauge"),
 }
 # counter metric -> (stored rate metric, counter width in bits, multiplier)
 COUNTER_RATES = {

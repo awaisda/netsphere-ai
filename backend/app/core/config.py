@@ -105,6 +105,7 @@ class Settings(BaseSettings):
     AI_SYSTEM_PROMPT_FILE: str = "./prompts/system_prompt.txt"
     AI_TOOL_MAX_ITERATIONS: int = 6
     MCP_ENABLED: bool = True
+    SEED_DEFAULT_ALERT_RULES: bool = True  # sensible starter rules on a fresh install (only when no rule exists)
     METRICS_RAW_RETENTION_DAYS: int = 7  # raw samples; hourly rollups are kept 400 days
     POLL_CHUNK_SIZE: int = 200  # devices per polling task, so workers share the load
     WEBHOOK_ALLOW_PRIVATE: bool = False  # allow notification targets on private networks (internal Mattermost etc.)

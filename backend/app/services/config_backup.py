@@ -1,4 +1,4 @@
-"""Device configuration backup over SSH: MikroTik RouterOS and Cisco IOS first.
+"""Device configuration backup over SSH: MikroTik RouterOS, Cisco IOS, Juniper, Arista, Fortinet, Huawei.
 
 Snapshots are stored Fernet-encrypted (configs hold secrets), de-duplicated by hash of the
 *normalised* text (volatile header lines removed), and diffed with difflib.
@@ -38,6 +38,12 @@ DRIVERS = {
     "cisco": ("show running-config", [r"^Building configuration.*$", r"^Current configuration\s*:.*$",
                                        r"^!\s*Last configuration change.*$", r"^!\s*NVRAM config last updated.*$",
                                        r"^ntp clock-period.*$"]),
+    # Added later; commands are the vendors' documented read-only ones, NOT VERIFIED on real devices.
+    "juniper": ("show configuration | display set", [r"^##\s*Last (commit|changed):.*$"]),
+    "arista": ("show running-config", [r"^!\s*(Command|Time):.*$"]),
+    "fortinet": ("show full-configuration", [r"^#(config-version|conf_file_ver)=.*$"]),
+    "fortigate": ("show full-configuration", [r"^#(config-version|conf_file_ver)=.*$"]),
+    "huawei": ("display current-configuration", [r"^!(Software Version|Last configuration was (updated|saved)).*$"]),
 }
 
 
