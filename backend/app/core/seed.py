@@ -50,6 +50,11 @@ DEFAULT_ROLES = [
         },
     ),
     (
+        "tenant_admin",
+        "MSP customer: manage own devices, view own monitoring, ask the assistant (tenant-scoped)",
+        {"topology": ["read", "write"], "monitoring": ["read", "write"], "ai": ["read", "write"]},
+    ),
+    (
         "operator",
         "Read-only access to monitoring and topology",
         {

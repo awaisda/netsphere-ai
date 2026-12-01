@@ -7,8 +7,8 @@ from sqlalchemy import select, func, update
 from sqlalchemy.orm import selectinload
 from app.api.deps import get_current_superuser, get_db, get_current_active_user
 from app.core.exceptions import NotFoundError, ConflictError, ValidationError
-from app.models import User, Role, UserRole, APIKey, Session as SessionModel
-from app.schemas import UserResponse, UserCreate, UserUpdate, RoleResponse, PaginatedResponse, APIKeyResponse, APIKeyCreate, APIKeyCreateResponse, RoleCreate, RoleUpdate, PasswordChangeRequest
+from app.models import User, Role, UserRole, APIKey, Tenant, Session as SessionModel
+from app.schemas import UserResponse, UserCreate, UserUpdate, RoleResponse, PaginatedResponse, APIKeyResponse, APIKeyCreate, APIKeyCreateResponse, RoleCreate, RoleUpdate, PasswordChangeRequest, TenantCreate
 from app.core.security import generate_api_key, get_password_hash
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -73,11 +73,14 @@ async def create_user(
         raise ValidationError("Password does not meet requirements", details={"errors": errors})
     
     # Create user
+    if user_data.tenant_id and not await db.get(Tenant, user_data.tenant_id):
+        raise ValidationError("Unknown tenant")
     user = User(
         email=user_data.email,
         username=user_data.username,
         password_hash=get_password_hash(user_data.password),
         full_name=user_data.full_name,
+        tenant_id=user_data.tenant_id,
     )
     db.add(user)
     await db.flush()
@@ -92,6 +95,30 @@ async def create_user(
     await db.commit()
     await db.refresh(user)
     return user
+
+
+@router.post("/tenants", status_code=status.HTTP_201_CREATED)
+async def create_tenant(
+    data: TenantCreate,
+    current_user: User = Depends(get_current_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a customer tenant (platform staff only)."""
+    if (await db.execute(select(Tenant).where(Tenant.name == data.name))).scalar_one_or_none():
+        raise ConflictError("Tenant name already exists")
+    tenant = Tenant(name=data.name)
+    db.add(tenant)
+    await db.commit()
+    return {"id": str(tenant.id), "name": tenant.name}
+
+
+@router.get("/tenants")
+async def list_tenants(
+    current_user: User = Depends(get_current_superuser),
+    db: AsyncSession = Depends(get_db),
+):
+    tenants = (await db.execute(select(Tenant).order_by(Tenant.name))).scalars().all()
+    return {"tenants": [{"id": str(t.id), "name": t.name} for t in tenants]}
 
 
 # Role management

@@ -19,6 +19,7 @@ from app.core.permissions import (
 )
 from app.models import User, UserRole, Role, Session as SessionModel, APIKey
 import logging
+from app.core.tenancy import current_tenant_id
 import time
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ async def get_current_user_id(
     """Extract and validate user ID from JWT token or API key."""
     # Reset per request: keep-alive connections can reuse the same task/context.
     current_api_key_scopes.set(None)
+    current_tenant_id.set(None)
     if credentials:
         try:
             token_payload = decode_token(credentials.credentials)
@@ -75,6 +77,7 @@ async def get_current_user_id(
 
 
 async def get_current_user(
+    request: Request,
     user_id: UUID = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -84,6 +87,17 @@ async def get_current_user(
         raise UnauthorizedError("User not found")
     if not user.is_active:
         raise ForbiddenError("User account is disabled")
+    if user.tenant_id is not None:
+        # Many read endpoints only require "logged in", so tenant users are fenced centrally:
+        # only tenant-aware modules, their own profile and login/session endpoints.
+        from app.core.tenancy import TENANT_RESOURCES
+
+        resource, _ = route_scope(request.url.path, request.method)
+        path = request.url.path
+        own_profile = path.startswith("/api/v1/auth") or path.startswith("/api/v1/users/me")
+        if resource not in TENANT_RESOURCES and not own_profile:
+            raise ForbiddenError("This module is not available to tenant users", code="TENANT_MODULE_DENIED")
+    current_tenant_id.set(user.tenant_id)  # every later query in this request is tenant-scoped
     return user
 
 

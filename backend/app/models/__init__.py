@@ -250,6 +250,16 @@ class AuditActionEnum(str, enum.Enum):
 # USERS & AUTHENTICATION
 # ============================================================================
 
+class Tenant(Base):
+    """A customer of the MSP running this installation."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -260,6 +270,8 @@ class User(Base):
     full_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Set for an MSP customer's users: they only see that tenant's data (see core/tenancy.py).
+    tenant_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=True, index=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_secret: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     # bcrypt hashes of single-use MFA backup codes
@@ -387,6 +399,7 @@ class NetworkNode(Base):
     metadata_: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     labels: Mapped[List[str]] = mapped_column(ARRAY(String), default=list, nullable=False)
     # Fernet-encrypted JSON (SNMP community / v3 keys). Never returned by the API, never logged.
+    tenant_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("tenants.id"), nullable=True, index=True)
     snmp_config_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     ssh_config_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)  # config-backup login
     created_by: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)

@@ -78,6 +78,9 @@ async def authenticate_with_scopes(headers: Any):
     return user_id, scopes
 
 
+from app.core.tenancy import current_tenant_id  # noqa: E402
+
+
 async def _user_from_context(ctx: Any):
     from app.models import User
 
@@ -96,7 +99,9 @@ async def _list_tools(ctx: Any, params: Any) -> types.ListToolsResult:
 
     user_id, scopes = await _user_from_context(ctx)
     async with db_manager.session() as db:
-        permissions = await load_permissions(db, await db.get(User, user_id), scopes=scopes)
+        user = await db.get(User, user_id)
+        current_tenant_id.set(user.tenant_id)
+        permissions = await load_permissions(db, user, scopes=scopes)
     tools = []
     for spec in allowed_specs(permissions):
         description = spec.description
@@ -124,6 +129,7 @@ async def _call_tool(ctx: Any, params: types.CallToolRequestParams) -> types.Cal
     user_id, scopes = await _user_from_context(ctx)
     async with db_manager.session() as db:
         user = await db.get(User, user_id)
+        current_tenant_id.set(user.tenant_id)  # MCP calls are tenant-scoped like HTTP ones
         permissions = await load_permissions(db, user, scopes=scopes)
         result = await execute_tool(
             db, user, params.name, dict(params.arguments or {}), permissions=permissions, source="mcp"

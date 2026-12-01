@@ -39,6 +39,6 @@ async def test_websocket_auth_loads_the_users_permissions(client, admin):
 
     await client.post("/auth/register", json={"email": "wsuser@example.com", "username": "wsuser", "password": "Viewer-Pass-123!"})
     viewer_token = (await login(client, "wsuser", "Viewer-Pass-123!"))["access_token"]
-    _, viewer_permissions = await _authenticate(viewer_token)
+    _, viewer_permissions, _tenant = await _authenticate(viewer_token)
     assert "*" not in viewer_permissions.get("*", [])  # a viewer is not an admin
     assert await _authenticate("not-a-token") is None

@@ -50,7 +50,7 @@ def guess_identity(descr: str) -> Dict[str, Optional[str]]:
 
 
 async def discover(
-    db: AsyncSession, cidr: str, snmp_config: Dict[str, Any], client: SnmpClient, concurrency: int = 50, created_by=None
+    db: AsyncSession, cidr: str, snmp_config: Dict[str, Any], client: SnmpClient, concurrency: int = 50, created_by=None, tenant_id=None
 ) -> Dict[str, Any]:
     hosts = hosts_of(cidr)
     gate = asyncio.Semaphore(concurrency)
@@ -81,7 +81,7 @@ async def discover(
         node = NetworkNode(
             name=name, node_type=NodeTypeEnum(identity["node_type"]), vendor=identity["vendor"], management_ip=host,
             status=NodeStatusEnum.ONLINE, metadata_={"discovered_by": "snmp-sweep", "sys_descr": descr[:500]}, labels=["discovered"],
-            created_by=created_by,
+            created_by=created_by, tenant_id=tenant_id,
         )
         set_snmp_config(node, snmp_config)
         db.add(node)

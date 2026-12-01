@@ -66,7 +66,8 @@ async def load_permissions(db: AsyncSession, user: Any, scopes: Optional[List[st
     restrict to the API-key scopes of the current request, if any."""
     from app.models import Role, UserRole
 
-    if getattr(user, "is_superuser", False):
+    tenant_user = getattr(user, "tenant_id", None) is not None
+    if getattr(user, "is_superuser", False) and not tenant_user:
         merged_permissions: Permissions = {"*": ["*"]}
     else:
         result = await db.execute(
@@ -77,6 +78,10 @@ async def load_permissions(db: AsyncSession, user: Any, scopes: Optional[List[st
             for resource, actions in (role_permissions or {}).items():
                 merged.setdefault(resource, set()).update(actions)
         merged_permissions = {resource: sorted(actions) for resource, actions in merged.items()}
+        if tenant_user:  # modules that are not tenant-aware yet are off limits, never shown unfiltered
+            from app.core.tenancy import TENANT_RESOURCES
+
+            merged_permissions = {r: a for r, a in merged_permissions.items() if r in TENANT_RESOURCES}
 
     if scopes is None:
         scopes = current_api_key_scopes.get()

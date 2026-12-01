@@ -92,6 +92,7 @@ async def create_node(
     node = NetworkNode(
         **node_data.model_dump(),
         created_by=current_user.id,
+        tenant_id=current_user.tenant_id,
     )
     db.add(node)
     await db.commit()
@@ -140,7 +141,7 @@ async def discover_devices(
 ):
     """Sweep a private subnet over SNMP and add devices that answer (existing management IPs are skipped)."""
     try:
-        result = await discover(db, request.cidr, request.snmp.model_dump(exclude_none=True), PySnmpClient(timeout=1.0, retries=0), created_by=current_user.id)
+        result = await discover(db, request.cidr, request.snmp.model_dump(exclude_none=True), PySnmpClient(timeout=1.0, retries=0), created_by=current_user.id, tenant_id=current_user.tenant_id)
     except DiscoveryError as exc:
         raise ValidationError(str(exc))
     await db.commit()

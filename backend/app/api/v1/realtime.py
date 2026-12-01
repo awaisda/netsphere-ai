@@ -40,7 +40,7 @@ async def _authenticate(token: str | None):
         user = await db.get(User, user_id)
         if user is None or not user.is_active:
             return None
-        return user_id, await load_permissions(db, user)
+        return user_id, await load_permissions(db, user), user.tenant_id
 
 
 @router.websocket("/ws")
@@ -51,8 +51,8 @@ async def realtime_events(websocket: WebSocket, token: str | None = Query(defaul
         if auth is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
-        user_id, permissions = auth
-        await manager.connect(websocket, user_id, permissions)
+        user_id, permissions, tenant_id = auth
+        await manager.connect(websocket, user_id, permissions, tenant_id)
     else:
         # Preferred: accept, then require {"type": "auth", "token": "..."} within 10s.
         await websocket.accept()
@@ -67,8 +67,8 @@ async def realtime_events(websocket: WebSocket, token: str | None = Query(defaul
         if auth is None:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
-        user_id, permissions = auth
-        await manager.register(websocket, user_id, permissions)
+        user_id, permissions, tenant_id = auth
+        await manager.register(websocket, user_id, permissions, tenant_id)
 
     await manager.send_personal(websocket, {"type": "connected", "data": {"user_id": str(user_id)}})
     try:

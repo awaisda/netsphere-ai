@@ -116,6 +116,11 @@ class UserCreate(BaseModel):
     username: str = Field(min_length=3, max_length=50)
     password: str = Field(min_length=12, max_length=128)
     full_name: Optional[str] = Field(default=None, max_length=200)
+    tenant_id: Optional[UUID] = None  # customer user; they only see that tenant's data
+
+
+class TenantCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
 
 
 class UserUpdate(BaseModel):
@@ -126,6 +131,7 @@ class UserUpdate(BaseModel):
 
 class UserResponse(BaseSchema):
     id: UUID
+    tenant_id: Optional[UUID] = None
     email: str
     username: str
     full_name: Optional[str] = None

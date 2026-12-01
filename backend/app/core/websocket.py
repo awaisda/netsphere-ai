@@ -47,17 +47,19 @@ class ConnectionManager:
         return len(self._connections)
 
     async def connect(
-        self, websocket: WebSocket, user_id: Optional[UUID] = None, permissions: Optional[Dict[str, Any]] = None
+        self, websocket: WebSocket, user_id: Optional[UUID] = None, permissions: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[UUID] = None,
     ) -> None:
         await websocket.accept()
-        await self.register(websocket, user_id, permissions)
+        await self.register(websocket, user_id, permissions, tenant_id)
 
     async def register(
-        self, websocket: WebSocket, user_id: Optional[UUID] = None, permissions: Optional[Dict[str, Any]] = None
+        self, websocket: WebSocket, user_id: Optional[UUID] = None, permissions: Optional[Dict[str, Any]] = None,
+        tenant_id: Optional[UUID] = None,
     ) -> None:
         """Track an already-accepted socket (used after message-based auth)."""
         async with self._lock:
-            self._connections[websocket] = {"user_id": user_id, "permissions": permissions or {}, "connected_at": datetime.now(timezone.utc)}
+            self._connections[websocket] = {"user_id": user_id, "permissions": permissions or {}, "tenant_id": tenant_id, "connected_at": datetime.now(timezone.utc)}
         logger.info("WebSocket connected (user=%s, total=%d)", user_id, self.connection_count)
 
     async def disconnect(self, websocket: WebSocket) -> None:
@@ -83,8 +85,8 @@ class ConnectionManager:
         encoded = json.dumps(message, default=str)
         dead: list[WebSocket] = []
         for websocket, info in list(self._connections.items()):
-            if not can_receive(info["permissions"], event):
-                continue
+            if info.get("tenant_id") is not None or not can_receive(info["permissions"], event):
+                continue  # tenant users: events are not tenant-addressed yet, so they get none
             try:
                 await websocket.send_text(encoded)
             except Exception:
